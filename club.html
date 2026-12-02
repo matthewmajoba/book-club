@@ -27,7 +27,7 @@
 <!-- put this club's last-seen look back before the first paint (js/look.js saves it, one per club) -->
 <script>
 try {
-  var m = location.pathname.match(/^\/c\/([a-z0-9-]+)/i), q = new URLSearchParams(location.search).get("c");
+  var m = location.pathname.match(/^\/(?:c\/)?([a-z0-9][a-z0-9-]{1,38}[a-z0-9])\/?$/i), q = new URLSearchParams(location.search).get("c");
   var L = JSON.parse(localStorage.getItem("bc_look:" + ((m && m[1]) || q || "").toLowerCase()) || "null");
   if (L && L.v === 2) {
     var R = document.documentElement;

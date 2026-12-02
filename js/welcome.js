@@ -2,7 +2,7 @@
 // User-written text only ever goes in with textContent, never as HTML.
 import { sb, rpc, ensureUser, session, claimOldSession, errMsg } from "./db.js";
 import { applyLook, lookOf } from "./look.js";
-import { pwField, checkNewPassword, PW_RULES } from "./pw.js";
+import { pwField, checkNewPassword, offerToSave, PW_RULES } from "./pw.js";
 
 applyLook(lookOf(null));
 const $ = (id) => document.getElementById(id);
@@ -17,6 +17,7 @@ function h(tag, attrs, ...kids) {
 }
 
 // ---------- the club's address, made from its name until you type your own ----------
+$("addr-host").textContent = `${location.host}/`;
 const nameIn = $("club-name"), slugIn = $("slug"), note = $("addr-note");
 const slugify = (s) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/&/g, " and ")
   .replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
@@ -32,7 +33,7 @@ function checkSlug() {
       const free = await rpc("slug_free", { p_slug: s });
       if (my !== seq) return;
       note.className = "addr-note " + (free ? "free" : "taken");
-      note.textContent = free ? `✓ ${location.host}/c/${s} is free. It's yours if you want it.` : "Another club has that address. Try a different one.";
+      note.textContent = free ? `✓ ${location.host}/${s} is free. It's yours if you want it.` : "Another club has that address. Try a different one.";
     } catch { /* checked again when you press Start */ }
   }, 350);
 }
@@ -47,6 +48,7 @@ slugIn.addEventListener("input", () => {
 
 // ---------- the password boxes (dots while you type, a Show button) ----------
 const pw1 = pwField({ id: "code", placeholder: "e.g. soggy waffle tuesday" }), pw2 = pwField({ id: "code2", placeholder: "type it again" });
+pw1.input.name = "new-password"; pw2.input.name = "new-password-again";
 $("pw1").replaceWith(pw1.wrap); $("pw2").replaceWith(pw2.wrap);
 $("pw-rules").textContent = PW_RULES;
 
@@ -65,7 +67,8 @@ $("start").addEventListener("submit", async (e) => {
   try {
     await ensureUser();
     const r = await rpc("create_club", { p_club_name: nameIn.value, p_slug: slugIn.value, p_your_name: $("your-name").value, p_code: code });
-    location.href = `/c/${r.slug}`;
+    await offerToSave(r.member.name, code, `${r.member.name} · ${nameIn.value.trim()}`);
+    location.href = `/${r.slug}`;
   } catch (x) {
     err.textContent = errMsg(x);
     go.disabled = false; go.textContent = "Start my book club";
@@ -76,14 +79,14 @@ $("start").addEventListener("submit", async (e) => {
 (async function mine() {
   try {
     const slug = await claimOldSession(); // signed in before there were many clubs: straight to that club
-    if (slug) { location.replace(`/c/${slug}`); return; }
+    if (slug) { location.replace(`/${slug}`); return; }
   } catch { /* try again next visit */ }
   if (!(await session())) return;
   try {
     const clubs = await rpc("my_clubs");
     if (!clubs?.length) return;
-    $("mine").replaceChildren(...clubs.map((c) => h("a", { href: `/c/${c.slug}` }, h("b", null, c.club_name),
-      h("small", null, `signed in as ${c.name} · /c/${c.slug}`))));
+    $("mine").replaceChildren(...clubs.map((c) => h("a", { href: `/${c.slug}` }, h("b", null, c.club_name),
+      h("small", null, `signed in as ${c.name} · ${location.host}/${c.slug}`))));
     $("mine-win").hidden = false;
   } catch { /* the form still works */ }
 })();

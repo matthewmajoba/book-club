@@ -1,11 +1,12 @@
 # Book Club
 
 A cozy little website for book clubs, in a deliberately mid-2000s-looking, granny-square style.
-Anyone can start a club at `/c/<address>`: everyone puts one book on the shelf, spends 3 🔖
+Anyone can start a club at `/<address>`: everyone puts one book on the shelf, spends 3 🔖
 bookmarks on the ones they want to read, and chats in an old-school chat room.
 
 - `index.html` + `js/welcome.js`: the welcome page (start a club, or get back to yours).
-- `club.html` + `js/app.js`: one club's page (`/c/<address>`, see `vercel.json`).
+- `club.html` + `js/app.js`: one club's page (`/<address>`, see `vercel.json`).
+- `js/pw.js`: password boxes, password rules, and asking the browser to save passwords.
 - `js/db.js`: the database connection and this browser's sign-in. `js/look.js`: the club's look.
 - `supabase/migrations/`: database tables, rules and seed data.
 - `supabase/functions/books/`: server function for Open Library search + page counts.

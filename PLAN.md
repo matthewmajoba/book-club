@@ -7,9 +7,16 @@ friends. Since 2026-12-01 it hosts **many clubs**: anyone can start their own (s
 - **Welcome page** (`/`, `index.html`): "Start a Book Club" (club name, address, your name, secret
   password typed twice) and "Your clubs" for clubs this browser is signed in to. A browser that was
   signed in the old way gets sent straight to its club.
-- **A club lives at `/c/<address>`** (`club.html`; `vercel.json` rewrites, `scripts/dev_server.py`
-  does the same locally). Addresses: 3–40 lowercase letters, numbers and dashes, picked at creation
-  (made from the name), can't be changed from the site.
+- **A club lives right at `/<address>`** (e.g. `/book-club`; `club.html`, via `vercel.json` rewrites;
+  `scripts/dev_server.py` does the same locally). Until 2026-12-01 it was `/c/<address>`; those links
+  (invite links too) forward to the new address. Addresses: 3–40 lowercase letters, numbers and
+  dashes, picked at creation (made from the name), can't be changed from the site. A few are kept
+  for the site's own pages (credits, login, help, pricing, ...: `private.slug_reserved`).
+- **Remembering passwords:** sign-in, joining, starting a club and new-password links are real
+  `<form>`s with a username box + password box (`autocomplete` username / current-password /
+  new-password), and after a success the page also asks the browser to save it
+  (`navigator.credentials.store`, Chrome/Edge). Safari, iPhones and Firefox offer to save from
+  the form itself. Each device also stays signed in until you sign out.
 - **Private:** only members can read a club's rows (RLS: `private.is_member(club_id)`). Visitors
   see just the club's name + look and a "Members only in here" page.
 - **Sign-in:** every browser that starts, joins or signs in gets a Supabase Auth **anonymous** user.
@@ -32,7 +39,7 @@ friends. Since 2026-12-01 it hosts **many clubs**: anyone can start their own (s
 - Limits: 5 clubs per browser, 40 new clubs per hour site-wide; Supabase allows 30 anonymous
   sign-ins per hour per IP address (raise it in the dashboard before a big in-store event).
 - "Who's here" is a private Realtime channel `club:<id>` (policies on `realtime.messages`).
-- **Our club** is club #1 at `/c/book-club` (birthday 2026-11-15, for the Love Notes archive).
+- **Our club** is club #1 at `/book-club` (birthday 2026-11-15, for the Love Notes archive).
   Friends keep their passwords; browsers signed in before the change move over without typing.
 
 ## Members of our club

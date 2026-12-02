@@ -1,6 +1,10 @@
 {
+  "redirects": [
+    { "source": "/c/:slug", "destination": "/:slug", "permanent": true },
+    { "source": "/c/:slug/", "destination": "/:slug", "permanent": true }
+  ],
   "rewrites": [
-    { "source": "/c/:slug", "destination": "/club.html" },
-    { "source": "/c/:slug/", "destination": "/club.html" }
+    { "source": "/:slug([A-Za-z0-9][A-Za-z0-9-]{1,38}[A-Za-z0-9])", "destination": "/club.html" },
+    { "source": "/:slug([A-Za-z0-9][A-Za-z0-9-]{1,38}[A-Za-z0-9])/", "destination": "/club.html" }
   ]
 }

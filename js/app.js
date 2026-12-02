@@ -1,19 +1,19 @@
-// Book Club front end: one club's page, at /c/<address> (club.html).
+// Book Club front end: one club's page, at /<address> (club.html; vercel.json sends /<address> here).
 // Safety rule for this file: user-written text is only ever inserted with textContent
 // (through h()), never as HTML, so nobody can inject scripts into the page.
 import { sb, rpc, ensureUser, accessToken, claimOldSession, errMsg, SUPABASE_URL, SUPABASE_ANON_KEY } from "./db.js";
 import { initPep } from "./pep.js";
 import { applyLook, lookOf, wallUrl, COLORWAYS, WALLPAPERS, FRAMES } from "./look.js";
-import { pwField, checkNewPassword, PW_RULES } from "./pw.js";
+import { pwField, checkNewPassword, offerToSave, PW_RULES } from "./pw.js";
 
 const FN_URL = `${SUPABASE_URL}/functions/v1/books`;
 const MAX_LEN = 500, WARN_AT = 450;
 
-// which club: /c/<address> on the real site, club.html?c=<address> works too
+// which club: /<address> on the real site (old /c/<address> links forward there), club.html?c=<address> works too
 const PARAMS = new URLSearchParams(location.search);
-const SLUG = (location.pathname.match(/^\/c\/([a-z0-9-]+)/i)?.[1] || PARAMS.get("c") || "").toLowerCase();
+const SLUG = (location.pathname.match(/^\/(?:c\/)?([a-z0-9][a-z0-9-]{1,38}[a-z0-9])\/?$/i)?.[1] || PARAMS.get("c") || "").toLowerCase();
 const LOOK_KEY = `bc_look:${SLUG}`;
-const clubUrl = (extra = "") => `${location.origin}/c/${SLUG}${extra}`;
+const clubUrl = (extra = "") => `${location.origin}/${SLUG}${extra}`;
 
 // ---------- constants ----------
 // font -> size multiplier so every name looks about the same size
@@ -268,7 +268,7 @@ function renderGate() {
   const gate = $("gate");
   if (S.missing) {
     gate.replaceChildren(h("h2", null, "There's no club here"),
-      h("p", null, "Nobody has started a club at ", h("b", null, `/c/${SLUG}`), " yet. Check the link, or make it yours:"),
+      h("p", null, "Nobody has started a club at ", h("b", null, `${location.host}/${SLUG}`), " yet. Check the link, or make it yours:"),
       h("div", { class: "row center" }, h("a", { class: "btn big", href: "/" }, "Start a book club")));
     return;
   }
@@ -473,81 +473,84 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("layer
 function openLogin() {
   if (!S.club) return;
   const body = dialog(`Sign in to ${S.look.club_name}`);
-  const inp = h("input", { type: "text", autocomplete: "username", placeholder: "your name in the club", maxLength: 24 });
-  const next = () => { if (inp.value.trim()) askSecret(inp.value.trim()); else inp.focus(); };
-  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") next(); });
-  body.append(h("h3", null, "Who are you?"), inp,
-    h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: next }, "That's me")),
-    h("small", null, "Not in the club yet? You need an invite link from someone who is."));
-  setTimeout(() => inp.focus(), 30);
-}
-function askSecret(name) {
-  const body = dialog(`Prove it, ${name}`);
+  // one real <form> with a username box + a password box, so browsers and phones can fill it in
+  // from a saved password, and offer to save it after the first sign-in
+  const name = h("input", { type: "text", name: "username", autocomplete: "username", autocapitalize: "words", placeholder: "your name in the club", maxLength: 24 });
   const pw = pwField({ id: "secret", placeholder: "your password", autocomplete: "current-password" }), inp = pw.input;
+  inp.name = "password";
   const err = h("div", { class: "err", role: "alert" });
-  const go = async () => {
+  const btn = h("button", { type: "submit", class: "btn big" }, "It's really me");
+  const go = async (e) => {
+    e.preventDefault();
     err.textContent = "";
+    if (!name.value.trim()) { err.textContent = "Type your name first."; return name.focus(); }
+    if (!inp.value) { err.textContent = "Type your password."; return inp.focus(); }
+    btn.disabled = true;
     try {
       await ensureUser();
-      const r = await rpc("login", { p_slug: SLUG, p_name: name, p_code: inp.value });
-      if (!r.ok) { err.textContent = r.error; inp.select(); return; }
+      const r = await rpc("login", { p_slug: SLUG, p_name: name.value, p_code: inp.value });
+      if (!r.ok) { err.textContent = r.error; inp.select(); btn.disabled = false; return; }
+      await offerToSave(r.member.name, inp.value, `${r.member.name} · ${S.look.club_name}`);
       closeDialog(); audio();
       await enterClub();
       if (!S.me.setup_done) openSetup(); else toast(`Welcome back, ${S.me.name}!`);
-    } catch (e) { err.textContent = errMsg(e); }
+    } catch (x) { err.textContent = errMsg(x); btn.disabled = false; }
   };
-  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
-  body.append(
-    h("p", { class: "q" }, `If you're really ${name}, tell me something only I would know...`),
+  body.append(h("form", { class: "signin", onsubmit: go },
+    h("p", { class: "q" }, "If it's really you, tell me something only you would know..."),
+    h("label", { class: "fld" }, "Your name", name),
     h("label", { class: "fld" }, "🔒 Password", pw.wrap), err,
-    h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: go }, "It's really me"),
-      h("button", { type: "button", class: "btn", onclick: openLogin }, "That's not me")),
-    h("small", null, "(The password you made when you joined. Forgot it? Ask your club's admin for a new-password link.)"));
-  setTimeout(() => inp.focus(), 30);
+    h("div", { class: "row" }, btn),
+    h("small", null, "Forgot your password? Ask your club's admin for a new-password link. Not in the club yet? You need an invite link from someone who is.")));
+  setTimeout(() => name.focus(), 30);
 }
 
 // a new password: hidden as you type, typed twice so a typo doesn't lock you out
 function codeFields(nameOf = () => "") {
   const p1 = pwField({ placeholder: "e.g. soggy waffle tuesday" }), p2 = pwField({ placeholder: "type it again" });
+  p1.input.name = "new-password"; p2.input.name = "new-password-again";
   const a = p1.input;
   const check = () => checkNewPassword(p1.input.value, p2.input.value, nameOf());
   return { a, check, el: [h("div", { class: "pwbox" },
     h("b", { class: "pwh" }, "🔒 Your password"),
     h("small", null, PW_RULES),
     h("label", { class: "fld" }, "Make a password", p1.wrap),
-    h("label", { class: "fld" }, "Type it again", p2.wrap))] };
+    h("label", { class: "fld" }, "Type it again", p2.wrap),
+    h("small", { class: "save-tip" }, "When your phone or browser asks to save this password, say yes! Then you'll never have to remember it."))] };
 }
+const cleanUrl = () => history.replaceState(null, "", location.pathname + (PARAMS.get("c") ? `?c=${SLUG}` : ""));
 
-// joining with the admin's invite link: /c/<address>?join=<code>
+// joining with the admin's invite link: /<address>?join=<code>
 function openJoin(invite) {
   const body = dialog(`Join ${S.look.club_name}`);
-  const name = h("input", { type: "text", autocomplete: "username", placeholder: "what the club calls you", maxLength: 24 });
+  const name = h("input", { type: "text", name: "username", autocomplete: "username", autocapitalize: "words", placeholder: "what the club calls you", maxLength: 24 });
   const code = codeFields(() => name.value);
   const err = h("div", { class: "err", role: "alert" });
-  const go = async () => {
+  const btn = h("button", { type: "submit", class: "btn big" }, "Join the club");
+  const go = async (e) => {
+    e.preventDefault();
     err.textContent = "";
-    if (!name.value.trim()) { err.textContent = "Type your name first."; return; }
+    if (!name.value.trim()) { err.textContent = "Type your name first."; return name.focus(); }
     const bad = code.check(); if (bad) { err.textContent = bad; return; }
     btn.disabled = true;
     try {
       await ensureUser();
-      await rpc("join_club", { p_slug: SLUG, p_invite: invite, p_name: name.value, p_code: code.a.value });
-      history.replaceState(null, "", location.pathname + (PARAMS.get("c") ? `?c=${SLUG}` : ""));
-      closeDialog(); audio();
+      const m = await rpc("join_club", { p_slug: SLUG, p_invite: invite, p_name: name.value, p_code: code.a.value });
+      await offerToSave(m.name, code.a.value, `${m.name} · ${S.look.club_name}`);
+      cleanUrl(); closeDialog(); audio();
       await enterClub();
       openSetup();
-    } catch (e) { err.textContent = errMsg(e); btn.disabled = false; }
+    } catch (x) { err.textContent = errMsg(x); btn.disabled = false; }
   };
-  const btn = h("button", { type: "button", class: "btn big", onclick: go }, "Join the club");
-  body.append(
+  body.append(h("form", { class: "signin", onsubmit: go },
     h("p", { class: "q" }, "Pull up a chair! Who are you?"),
     h("label", { class: "fld" }, "Your name", name), ...code.el,
-    h("small", null, "Your name + password are how you sign in, on any phone or computer. Let your phone save it, or write it down somewhere safe."),
-    err, h("div", { class: "row" }, btn));
+    h("small", null, "Your name + password are how you sign in, on any phone or computer. This one stays signed in until you sign out."),
+    err, h("div", { class: "row" }, btn)));
   setTimeout(() => name.focus(), 30);
 }
 
-// the admin's "pick a new password" link for someone who forgot theirs: /c/<address>?reset=<code>
+// the admin's "pick a new password" link for someone who forgot theirs: /<address>?reset=<code>
 async function openReset(token) {
   let who = null;
   try { who = await rpc("reset_who", { p_slug: SLUG, p_reset: token }); } catch { /* shown below */ }
@@ -559,22 +562,28 @@ async function openReset(token) {
   }
   const code = codeFields(() => who);
   const err = h("div", { class: "err", role: "alert" });
-  const go = async () => {
+  const btn = h("button", { type: "submit", class: "btn big" }, "Save my new password");
+  // the name goes along (hidden) so a password manager knows whose password this is
+  const user = h("input", { type: "text", name: "username", autocomplete: "username", value: who, hidden: true, readOnly: true });
+  const go = async (e) => {
+    e.preventDefault();
     err.textContent = "";
     const bad = code.check(); if (bad) { err.textContent = bad; return; }
+    btn.disabled = true;
     try {
       await ensureUser();
       await rpc("use_reset", { p_slug: SLUG, p_reset: token, p_code: code.a.value });
-      history.replaceState(null, "", location.pathname + (PARAMS.get("c") ? `?c=${SLUG}` : ""));
-      closeDialog(); audio();
+      await offerToSave(who, code.a.value, `${who} · ${S.look.club_name}`);
+      cleanUrl(); closeDialog(); audio();
       await enterClub();
       toast(`All set, ${S.me.name}! New password saved.`);
       if (!S.me.setup_done) openSetup();
-    } catch (e) { err.textContent = errMsg(e); }
+    } catch (x) { err.textContent = errMsg(x); btn.disabled = false; }
   };
-  body.append(h("p", { class: "q" }, `Hi ${who}! Pick a new password.`), ...code.el,
+  body.append(h("form", { class: "signin", onsubmit: go }, user,
+    h("p", { class: "q" }, `Hi ${who}! Pick a new password.`), ...code.el,
     h("small", null, "This signs you out on your other phones and computers. Sign back in there with the new password."),
-    err, h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: go }, "Save my new password")));
+    err, h("div", { class: "row" }, btn)));
 }
 
 // first sign-in: color + font

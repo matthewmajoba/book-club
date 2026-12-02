@@ -206,7 +206,7 @@ a{color:var(--accent)}
 .chatlog .sys{color:var(--muted);font:italic 600 13px/1.3 var(--text)}
 .send{display:flex;gap:5px;padding:0 5px 6px;align-items:stretch}
 .field{position:relative;flex:1;min-width:0}
-textarea,input[type=text],input[type=search],input[type=number]{width:100%;background:#fffefb;color:var(--ink);border:2px solid var(--edge);box-shadow:inset 0 2px 3px rgba(0,0,0,.08);padding:7px 8px;font:600 14px/1.35 var(--text);border-radius:3px}
+textarea,input[type=text],input[type=password],input[type=search],input[type=number]{width:100%;background:#fffefb;color:var(--ink);border:2px solid var(--edge);box-shadow:inset 0 2px 3px rgba(0,0,0,.08);padding:7px 8px;font:600 14px/1.35 var(--text);border-radius:3px}
 textarea:focus,input:focus{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:0;border-color:var(--accent)}
 textarea{resize:vertical;min-height:44px}
 .cnt{position:absolute;right:6px;bottom:4px;font:700 10px var(--ui);color:#a01818;background:rgba(255,253,248,.9);padding:0 2px;pointer-events:none}
@@ -336,6 +336,8 @@ details>summary{cursor:pointer;color:var(--accent)}
 .pw-show:hover{background:var(--tint)}
 .pwbox{display:grid;gap:8px;background:var(--tint);border:2px dashed color-mix(in srgb,var(--accent) 55%,transparent);padding:10px 12px 12px}
 .pwh{font:900 17px/1.1 var(--serif);color:var(--accent)}
+.pwbox .save-tip{font:400 15px/1.35 var(--hand);color:var(--accent)}
+.signin{display:grid;gap:12px}
 .pwbox small{color:var(--ink);font:600 12.5px/1.45 var(--text)}
 
 /* ---------- the welcome page (index.html) ---------- */
@@ -349,6 +351,7 @@ details>summary{cursor:pointer;color:var(--accent)}
 .addr{display:flex;align-items:stretch;border:2px solid var(--edge);border-radius:3px;background:#fffefb;overflow:hidden}
 .addr:focus-within{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);border-color:var(--accent)}
 .addr span{display:flex;align-items:center;padding:0 1px 0 8px;font:600 14px var(--type);color:var(--muted);white-space:nowrap;text-transform:none;letter-spacing:0}
+@media (max-width:520px){.addr span{display:none}.addr input{padding-left:8px}}
 .addr input{border:0;box-shadow:none;outline:0!important;padding-left:0;font:600 14px var(--type);letter-spacing:0;text-transform:none}
 .addr-note{font:700 11.5px var(--ui);letter-spacing:0;text-transform:none;overflow-wrap:anywhere}
 .addr-note.free{color:#2a6b2a}.addr-note.taken{color:#a01818}

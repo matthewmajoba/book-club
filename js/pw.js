@@ -40,3 +40,14 @@ export function checkNewPassword(pw, again, name = "") {
   if (pw.trim().toLowerCase() !== again.trim().toLowerCase()) return "The two passwords don't match.";
   return "";
 }
+
+// After a sign-in or a brand-new password, ask the browser to remember it. Chrome and Edge show their
+// "Save password?" bubble from this; Safari, iPhones and Firefox go by the <form> that was just
+// submitted (a username box + a password box), which every sign-in and sign-up form here is.
+export async function offerToSave(id, password, label = id) {
+  try {
+    if (window.PasswordCredential && navigator.credentials?.store) {
+      await navigator.credentials.store(new window.PasswordCredential({ id, password, name: label }));
+    }
+  } catch { /* not supported or turned off: the browser's own form check still runs */ }
+}

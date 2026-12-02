@@ -49,15 +49,16 @@
         <label class="fld">Club name
           <input type="text" id="club-name" maxlength="40" autocomplete="off" placeholder="e.g. The Tuesday Night Readers" required></label>
         <label class="fld">Your club's address
-          <span class="addr"><span>/c/</span><input type="text" id="slug" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="tuesday-readers" required></span>
+          <span class="addr"><span id="addr-host">/</span><input type="text" id="slug" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="tuesday-readers" required></span>
           <span class="addr-note" id="addr-note" aria-live="polite"></span></label>
         <label class="fld">Your name
-          <input type="text" id="your-name" maxlength="24" autocomplete="username" placeholder="what the club calls you" required></label>
+          <input type="text" id="your-name" name="username" maxlength="24" autocomplete="username" autocapitalize="words" placeholder="what the club calls you" required></label>
         <div class="pwbox">
           <b class="pwh">🔒 Your password</b>
           <small id="pw-rules"></small>
           <label class="fld">Make a password <span id="pw1"></span></label>
           <label class="fld">Type it again <span id="pw2"></span></label>
+          <small class="save-tip">When your phone or browser asks to save this password, say yes! Then you'll never have to remember it.</small>
         </div>
         <small class="small">Your name + password are how you sign in to your club, on any phone or computer. You'll be the club's admin, and next you'll get an invite link to send your friends.</small>
         <div class="err" id="err" role="alert"></div>
