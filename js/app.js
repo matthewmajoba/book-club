@@ -4,7 +4,7 @@
 import { sb, rpc, ensureUser, accessToken, claimOldSession, errMsg, SUPABASE_URL, SUPABASE_ANON_KEY } from "./db.js";
 import { initPep } from "./pep.js";
 import { applyLook, lookOf, wallUrl, COLORWAYS, WALLPAPERS, FRAMES } from "./look.js";
-import { pwField, checkNewPassword, offerToSave, PW_RULES } from "./pw.js";
+import { pwField, newPasswordBox, offerToSave } from "./pw.js";
 
 const FN_URL = `${SUPABASE_URL}/functions/v1/books`;
 const MAX_LEN = 500, WARN_AT = 450;
@@ -501,21 +501,14 @@ function openLogin() {
     h("label", { class: "fld" }, "Your name", name),
     h("label", { class: "fld" }, "🔒 Password", pw.wrap), err,
     h("div", { class: "row" }, btn),
-    h("small", null, "Forgot your password? Ask your club's admin for a new-password link. Not in the club yet? You need an invite link from someone who is.")));
+    h("small", null, "Capital letters count. Forgot your password? Ask your club's admin for a new-password link. Not in the club yet? You need an invite link from someone who is.")));
   setTimeout(() => name.focus(), 30);
 }
 
-// a new password: hidden as you type, typed twice so a typo doesn't lock you out
+// a new password: the rules tick off as you type, a strength bar, typed twice
 function codeFields(nameOf = () => "") {
-  const p1 = pwField({ placeholder: "e.g. soggy waffle tuesday" }), p2 = pwField({ placeholder: "type it again" });
-  p1.input.name = "new-password"; p2.input.name = "new-password-again";
-  const a = p1.input;
-  const check = () => checkNewPassword(p1.input.value, p2.input.value, nameOf());
-  return { a, check, el: [h("div", { class: "pwbox" },
-    h("b", { class: "pwh" }, "🔒 Your password"),
-    h("small", null, PW_RULES),
-    h("label", { class: "fld" }, "Make a password", p1.wrap),
-    h("label", { class: "fld" }, "Type it again", p2.wrap))] };
+  const box = newPasswordBox({ nameOf });
+  return { a: box.input, box, check: box.check, el: [box.el] };
 }
 const cleanUrl = () => history.replaceState(null, "", location.pathname + (PARAMS.get("c") ? `?c=${SLUG}` : ""));
 
@@ -524,6 +517,7 @@ function openJoin(invite) {
   const body = dialog(`Join ${S.look.club_name}`);
   const name = h("input", { type: "text", name: "username", autocomplete: "username", autocapitalize: "words", placeholder: "what the club calls you", maxLength: 24 });
   const code = codeFields(() => name.value);
+  name.addEventListener("input", code.box.update);
   const err = h("div", { class: "err", role: "alert" });
   const btn = h("button", { type: "submit", class: "btn big" }, "Join the club");
   const go = async (e) => {
@@ -534,8 +528,8 @@ function openJoin(invite) {
     btn.disabled = true;
     try {
       await ensureUser();
-      const m = await rpc("join_club", { p_slug: SLUG, p_invite: invite, p_name: name.value, p_code: code.a.value });
-      await offerToSave(m.name, code.a.value, `${m.name} · ${S.look.club_name}`);
+      const m = await rpc("join_club", { p_slug: SLUG, p_invite: invite, p_name: name.value, p_code: code.box.value() });
+      await offerToSave(m.name, code.box.value(), `${m.name} · ${S.look.club_name}`);
       cleanUrl(); closeDialog(); audio();
       await enterClub();
       openSetup();
@@ -571,8 +565,8 @@ async function openReset(token) {
     btn.disabled = true;
     try {
       await ensureUser();
-      await rpc("use_reset", { p_slug: SLUG, p_reset: token, p_code: code.a.value });
-      await offerToSave(who, code.a.value, `${who} · ${S.look.club_name}`);
+      await rpc("use_reset", { p_slug: SLUG, p_reset: token, p_code: code.box.value() });
+      await offerToSave(who, code.box.value(), `${who} · ${S.look.club_name}`);
       cleanUrl(); closeDialog(); audio();
       await enterClub();
       toast(`All set, ${S.me.name}! New password saved.`);

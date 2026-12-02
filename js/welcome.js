@@ -2,7 +2,7 @@
 // User-written text only ever goes in with textContent, never as HTML.
 import { sb, rpc, ensureUser, session, claimOldSession, errMsg } from "./db.js";
 import { applyLook, lookOf } from "./look.js";
-import { pwField, checkNewPassword, offerToSave, PW_RULES } from "./pw.js";
+import { newPasswordBox, offerToSave } from "./pw.js";
 
 applyLook(lookOf(null));
 const $ = (id) => document.getElementById(id);
@@ -46,22 +46,21 @@ slugIn.addEventListener("input", () => {
   checkSlug();
 });
 
-// ---------- the password boxes (dots while you type, a Show button) ----------
-const pw1 = pwField({ id: "code", placeholder: "e.g. soggy waffle tuesday" }), pw2 = pwField({ id: "code2", placeholder: "type it again" });
-pw1.input.name = "new-password"; pw2.input.name = "new-password-again";
-$("pw1").replaceWith(pw1.wrap); $("pw2").replaceWith(pw2.wrap);
-$("pw-rules").textContent = PW_RULES;
+// ---------- the password box (rules that tick off as you type, a strength bar) ----------
+const pwBox = newPasswordBox({ nameOf: () => $("your-name").value, ids: ["code", "code2"] });
+$("pw-slot").replaceWith(pwBox.el);
+$("your-name").addEventListener("input", pwBox.update);
 
 // ---------- start the club ----------
 $("start").addEventListener("submit", async (e) => {
   e.preventDefault();
   const err = $("err"), go = $("go");
-  const code = $("code").value, code2 = $("code2").value;
+  const code = pwBox.value();
   err.textContent = "";
   if (!nameIn.value.trim()) { err.textContent = "Give your club a name."; return nameIn.focus(); }
   if (!slugIn.value) { err.textContent = "Pick an address for your club."; return slugIn.focus(); }
   if (!$("your-name").value.trim()) { err.textContent = "Type your name."; return $("your-name").focus(); }
-  const bad = checkNewPassword(code, code2, $("your-name").value);
+  const bad = pwBox.check();
   if (bad) { err.textContent = bad; return (/match/.test(bad) ? $("code2") : $("code")).focus(); }
   go.disabled = true; go.textContent = "Setting up the shelf...";
   try {

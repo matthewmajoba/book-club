@@ -20,12 +20,14 @@ friends. Since 2026-12-01 it hosts **many clubs**: anyone can start their own (s
 - **Private:** only members can read a club's rows (RLS: `private.is_member(club_id)`). Visitors
   see just the club's name + look and a "Members only in here" page.
 - **Sign-in:** every browser that starts, joins or signs in gets a Supabase Auth **anonymous** user.
-  Typing your name + **password** links it to your member (`private.logins`). The site calls it a
-  password (it was "secret code" until 2026-12-01): dots while typing with a Show button, typed twice
-  when made, at least 8 letters/numbers, not one of the most-guessed passwords, not your name.
-  Capitals and punctuation don't count ("Soggy Waffle!" = "soggy waffle"). Stored only as a bcrypt
-  hash (cost 10 for new ones); 5 wrong guesses = 10-minute lockout. Email sign-in is next (needs our
-  own domain + an email-sending account): it upgrades the same auth user, so the member links carry over.
+  Typing your name + **password** links it to your member (`private.logins`). Real passwords
+  (since 2026-12-01; `js/pw.js` + `private.password_problem`): at least 10 characters with a capital,
+  a lowercase letter and a number; not an easy-to-guess one (Password1, Summer2024!, B00kclub...);
+  can't include your name. The box ticks each rule off as you type, shows a strength bar
+  (Too weak / Good / Strong / Very strong) and "They match". Matched exactly (capitals count),
+  bcrypt cost 10. Passwords made before that (our friends' two-word ones, `code_v = 1`) still work
+  the old way: capitals and punctuation ignored. 5 wrong guesses = 10-minute lockout. Email sign-in
+  is next (needs our own domain + an email-sending account): it upgrades the same auth user.
 - **Masthead:** the big crocheted "Book Club" is always on top; the club's own name sits under it,
   smaller (hidden when the club is just called "Book Club").
 - **Joining:** the admin shares an invite link (`?join=<code>`, Admin → Members; "Make a new link"
