@@ -4,3 +4,6 @@
 node_modules/
 member-codes.txt
 supabase/.temp/
+
+js/config.local.js
+supabase/.branches/

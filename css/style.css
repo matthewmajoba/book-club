@@ -300,6 +300,59 @@ details>summary{cursor:pointer;color:var(--accent)}
 @media (max-width:520px){.look-text{grid-template-columns:minmax(0,1fr)}}
 .savebar{position:sticky;bottom:-16px;margin:0 -16px -16px;padding:12px 16px;background:var(--paper);border-top:3px dotted var(--hair2);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
+/* ---------- members only: the gate, joining, invite links ---------- */
+.gate{text-align:center;display:grid;gap:12px;justify-items:center;padding:28px 18px 26px}
+.gate h2{margin:0;font:900 clamp(28px,4vw,40px)/1.05 var(--serif);color:var(--accent);text-shadow:3px 3px 0 var(--r2)}
+.gate p{margin:0;max-width:520px;font:600 15px/1.55 var(--text)}
+.gate .small,.small{font-size:12.5px;color:var(--muted)}
+.row.center{justify-content:center}
+.fld{display:grid;gap:3px;font:800 9.5px var(--ui);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.fld input{letter-spacing:0;text-transform:none}
+.linkbox{display:grid;gap:4px}
+.linkbox .row{flex-wrap:nowrap}
+.linkbox input{flex:1;min-width:0;font:600 12.5px var(--type)}
+.linkbox small{color:var(--muted)}
+.mlist{display:grid;gap:6px}
+.mrow{display:grid;gap:6px;background:#fffefa;border:1px solid var(--hair2);padding:7px 9px}
+.mrow>.row{gap:8px}
+.mrow .grow{flex:1}
+.mrow .btn{font-size:11.5px;padding:6px 9px 5px}
+.mx:empty{display:none}
+.tagx{font:800 8.5px/1 var(--ui);letter-spacing:.14em;text-transform:uppercase;background:var(--edge);color:var(--paper);padding:4px 6px 3px;border-radius:2px}
+.tagx.you{background:var(--r3)}
+.danger{border:2px dashed #e03131;padding:8px 10px;display:grid;gap:8px}
+.danger summary{color:#b3262a;font:900 14px var(--serif)}
+.danger p{margin:6px 0 0}
+.footlinks{margin:0;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+
+/* ---------- the welcome page (index.html) ---------- */
+.welcome .cols{grid-template-columns:minmax(0,1fr) 340px}
+@media (max-width:820px){.welcome .cols{grid-template-columns:minmax(0,1fr)}}
+.start{display:grid;gap:12px;padding:4px 10px 10px}
+.start .sec-head{margin:0 -6px}
+.start form{display:grid;gap:12px}
+.start .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+@media (max-width:520px){.start .two{grid-template-columns:minmax(0,1fr)}}
+.addr{display:flex;align-items:stretch;border:2px solid var(--edge);border-radius:3px;background:#fffefb;overflow:hidden}
+.addr:focus-within{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);border-color:var(--accent)}
+.addr span{display:flex;align-items:center;padding:0 1px 0 8px;font:600 14px var(--type);color:var(--muted);white-space:nowrap;text-transform:none;letter-spacing:0}
+.addr input{border:0;box-shadow:none;outline:0!important;padding-left:0;font:600 14px var(--type);letter-spacing:0;text-transform:none}
+.addr-note{font:700 11.5px var(--ui);letter-spacing:0;text-transform:none;overflow-wrap:anywhere}
+.addr-note.free{color:#2a6b2a}.addr-note.taken{color:#a01818}
+.mine{display:grid;gap:8px;padding:8px}
+.mine a{display:grid;gap:2px;text-decoration:none;background:#fffefa;border:3px solid var(--edge);border-radius:3px;padding:9px 12px;color:var(--ink);box-shadow:inset 0 0 0 3px var(--b3),0 3px 0 var(--edge)}
+.mine a:nth-child(3n+2){box-shadow:inset 0 0 0 3px var(--b2),0 3px 0 var(--edge)}
+.mine a:nth-child(3n+3){box-shadow:inset 0 0 0 3px var(--b1),0 3px 0 var(--edge)}
+.mine a:hover{transform:rotate(-1deg)}
+.mine b{font:900 19px/1.1 var(--serif);color:var(--accent)}
+.mine small{color:var(--muted);font:600 12px var(--ui)}
+.how{display:grid;gap:10px;padding:8px 12px 12px}
+.how h2{margin:4px 0 0;font:900 30px/1 var(--serif);color:var(--accent);text-shadow:3px 3px 0 var(--r2)}
+.how p{margin:0;font:600 13.5px/1.55 var(--text)}
+.welcome .im{display:grid;gap:22px}
+/* phones: "Your clubs" goes first (returning members), then the form, then how it works */
+@media (max-width:820px){.welcome .im{display:contents}.welcome #mine-win{order:-1}.welcome .wall{display:block}}
+
 /* ---------- mobile tabs ---------- */
 .mtabs{display:none}
 @media (max-width:820px){

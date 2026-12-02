@@ -110,7 +110,8 @@ export function lookVars(l) {
   return v;
 }
 
-export function applyLook(row, { remember = true } = {}) {
+// remember: the localStorage key to cache this look under (one per club, "bc_look:<address>"), or false
+export function applyLook(row, { remember = false } = {}) {
   const l = lookOf(row);
   const root = document.documentElement;
   const vars = lookVars(l);
@@ -118,8 +119,8 @@ export function applyLook(row, { remember = true } = {}) {
   root.dataset.frame = FRAMES[l.frame].cutout ? "cutout" : "solid";
   root.dataset.ground = "light";
   if (remember) {
-    // the little script in index.html puts this back before the page first paints
-    try { localStorage.setItem("bc_look", JSON.stringify({ v: 2, vars, frame: root.dataset.frame, ground: root.dataset.ground, name: l.club_name, tagline: l.tagline })); } catch { /* private mode */ }
+    // the little script in club.html puts this back before the page first paints
+    try { localStorage.setItem(remember, JSON.stringify({ v: 2, vars, frame: root.dataset.frame, ground: root.dataset.ground, name: l.club_name, tagline: l.tagline })); } catch { /* private mode */ }
   }
   return l;
 }

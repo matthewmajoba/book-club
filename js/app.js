@@ -1,14 +1,18 @@
-// Book Club front end (built from Game Club's).
+// Book Club front end: one club's page, at /c/<address> (club.html).
 // Safety rule for this file: user-written text is only ever inserted with textContent
 // (through h()), never as HTML, so nobody can inject scripts into the page.
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+import { sb, rpc, ensureUser, accessToken, claimOldSession, errMsg, SUPABASE_URL, SUPABASE_ANON_KEY } from "./db.js";
 import { initPep } from "./pep.js";
 import { applyLook, lookOf, wallUrl, COLORWAYS, WALLPAPERS, FRAMES } from "./look.js";
 
-const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
 const FN_URL = `${SUPABASE_URL}/functions/v1/books`;
 const MAX_LEN = 500, WARN_AT = 450;
+
+// which club: /c/<address> on the real site, club.html?c=<address> works too
+const PARAMS = new URLSearchParams(location.search);
+const SLUG = (location.pathname.match(/^\/c\/([a-z0-9-]+)/i)?.[1] || PARAMS.get("c") || "").toLowerCase();
+const LOOK_KEY = `bc_look:${SLUG}`;
+const clubUrl = (extra = "") => `${location.origin}/c/${SLUG}${extra}`;
 
 // ---------- constants ----------
 // font -> size multiplier so every name looks about the same size
@@ -38,13 +42,15 @@ const store = {
   set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private mode */ } },
 };
 const S = {
-  token: store.get("bc_token"), me: null, members: [], round: null, books: [], votes: [], read: [],
+  club: null, missing: false, me: null, members: [], round: null, books: [], votes: [], read: [],
   messages: [], facts: [], chatOn: store.get("bc_chat_on") !== "0", here: new Set(), hereReady: false,
   unread: 0, tab: "shelf", openBookId: null, logOpen: false,
-  look: lookOf(null), lookPreview: false,
+  look: lookOf({ club_name: "", tagline: "" }), lookPreview: false,
 };
 // the look the admin picked (cached copy first, so the page doesn't flash the default)
-try { const c = JSON.parse(store.get("bc_look") || "null"); if (c?.name) S.look = lookOf({ ...S.look, club_name: c.name, tagline: c.tagline ?? S.look.tagline }); } catch { /* fine */ }
+try { const c = JSON.parse(store.get(LOOK_KEY) || "null"); if (c?.name) S.look = lookOf({ ...S.look, club_name: c.name, tagline: c.tagline ?? "" }); } catch { /* fine */ }
+const CID = () => S.club?.id;
+const active = () => S.members.filter((m) => !m.removed_at);
 
 // ---------- tiny DOM helper (text is always text) ----------
 function h(tag, attrs, ...kids) {
@@ -81,7 +87,6 @@ function toast(msg, bad = false) {
   document.body.append(t);
   setTimeout(() => t.remove(), bad ? 4200 : 2600);
 }
-const errMsg = (e) => (e && (e.message || e.error)) || "Something went wrong.";
 
 // char counter that only shows up near the limit
 function withCounter(textarea) {
@@ -147,56 +152,56 @@ function blip(freq, at) {
 }
 
 // ---------- data ----------
-async function rpc(fn, args) {
-  const { data, error } = await sb.rpc(fn, args);
-  if (error) throw error;
-  return data;
-}
 async function callFn(body) {
+  const tok = (await accessToken()) || SUPABASE_ANON_KEY;
   const r = await fetch(FN_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${tok}` },
+    body: JSON.stringify({ ...body, club: CID() }),
   });
   const d = await r.json().catch(() => ({ error: "The server didn't answer properly." }));
   if (!r.ok || d.error) throw new Error(d.error || "Something went wrong.");
   return d;
 }
 
+// the club itself: its name + look (anyone with the address sees these) and who you are in it
+async function loadClub() {
+  const c = await rpc("club_by_slug", { p_slug: SLUG });
+  if (!c) { S.club = null; S.missing = true; S.me = null; return; }
+  S.club = c; S.missing = false; S.me = c.me || null;
+  S.look = lookOf(c.look);
+  if (!S.lookPreview) applyLook(S.look, { remember: LOOK_KEY });
+}
 async function loadMembers() {
-  const { data } = await sb.from("members").select("*").order("name");
+  if (!S.me) { S.members = []; return; }
+  const { data } = await sb.from("members").select("*").eq("club_id", CID()).order("name");
   S.members = data || [];
   if (S.me) S.me = member(S.me.id) || S.me;
 }
 async function loadShelf() {
-  const { data: r } = await sb.from("rounds").select("*").eq("status", "open").maybeSingle();
+  if (!S.me) { S.round = null; S.books = []; S.votes = []; S.read = []; return; }
+  const { data: r } = await sb.from("rounds").select("*").eq("club_id", CID()).eq("status", "open").maybeSingle();
   S.round = r;
   const [b, v, read] = await Promise.all([
     r ? sb.from("books").select("*").eq("round_id", r.id).order("created_at") : { data: [] },
     r ? sb.from("votes").select("*").eq("round_id", r.id) : { data: [] },
-    sb.from("books").select("*").eq("status", "won").order("ended_at", { ascending: false }),
+    sb.from("books").select("*").eq("club_id", CID()).eq("status", "won").order("ended_at", { ascending: false }),
   ]);
   S.books = b.data || []; S.votes = v.data || []; S.read = read.data || [];
 }
 async function loadMessages() {
-  const { data } = await sb.from("messages").select("*").order("created_at", { ascending: false }).limit(120);
+  if (!S.me) { S.messages = []; return; }
+  const { data } = await sb.from("messages").select("*").eq("club_id", CID()).order("created_at", { ascending: false }).limit(120);
   S.messages = (data || []).reverse();
 }
 async function loadFacts() {
   const { data } = await sb.from("facts").select("body");
   S.facts = (data || []).map((f) => f.body);
 }
-async function loadLook() {
-  const { data } = await sb.from("club_look").select("*").maybeSingle();
-  if (data) S.look = lookOf(data);
-  if (!S.lookPreview) applyLook(S.look);
-}
-async function checkSession() {
-  if (!S.token) return;
-  try {
-    const m = await rpc("me", { p_token: S.token });
-    if (m) S.me = m; else { S.token = null; store.set("bc_token", null); }
-  } catch { /* offline: keep token, try later */ }
+// everything a member sees
+async function loadInside() {
+  await Promise.all([loadMembers(), loadShelf(), loadMessages()]);
+  if (S.me) S.me = member(S.me.id) || S.me;
 }
 
 // ---------- bookmark math ----------
@@ -214,7 +219,9 @@ function tierOf(n, total) {
 const myVotes = () => (S.me ? S.votes.filter((v) => v.member_id === S.me.id) : []);
 const myUsed = () => myVotes().reduce((a, v) => a + v.points, 0);
 const livePick = (memberId) => S.books.find((b) => b.member_id === memberId && (b.status === "active" || b.status === "pending"));
-const maxPages = () => Number(S.round?.max_pages || 150);
+// the club's page limit (null = any length)
+const maxPages = () => (S.round?.max_pages == null ? null : Number(S.round.max_pages));
+const limitText = () => (maxPages() == null ? "any length" : `under ${maxPages()} pages`);
 
 // ---------- render: header ----------
 // the masthead: the club's name + tagline (set by the admin's look) and what we're reading now
@@ -223,27 +230,53 @@ function renderMast(l = S.look) {
   $("tagline").textContent = l.tagline;
   $("tagline").hidden = !l.tagline;
   $("chat-title").textContent = `${l.club_name} Chat Room`;
-  $("colophon").textContent = `${l.club_name} · a small reading society · est. 2026`;
-  document.title = l.club_name;
+  const est = S.club ? new Date(S.club.created_at).getFullYear() : new Date().getFullYear();
+  $("colophon").textContent = l.club_name ? `${l.club_name} · a small reading society · est. ${est}` : "a small reading society";
+  document.title = l.club_name || "Book Club";
   const live = S.books.filter((b) => b.status === "active" || b.status === "pending").length;
-  $("nowline").textContent = S.read[0] ? `Now reading: ${S.read[0].title}` : live ? `${live} on the shelf` : "the shelf is open";
+  $("nowline").textContent = !S.me ? "" : S.read[0] ? `Now reading: ${S.read[0].title}` : live ? `${live} on the shelf` : "the shelf is open";
 }
 // the menu: a row of granny-square buttons under the masthead
 function renderNav() {
   renderMast();
   const nav = $("nav");
   const btn = (label, fn, cls = "") => h("button", { type: "button", class: "gb " + cls, onclick: fn }, label);
-  const items = [
+  if (!S.club) { nav.replaceChildren(); return; }
+  const items = S.me ? [
     btn("The Log", openLog),
     btn("Books We've Read", openRead),
     btn("Crystal Ball of Encouragement & Love", openLoveNotes),
     btn("Rules", openRules),
-  ];
+  ] : [];
   if (S.me?.is_admin) items.push(btn("Admin", openAdmin));
   items.push(S.me ? btn(`Sign out, ${S.me.name}`, signOut, "go") : btn("Sign in", openLogin, "go"));
   nav.replaceChildren(...items);
-  $("round-badge").textContent = `under ${maxPages()} pages`;
-  $("round-no").textContent = `The Shelf · No. ${ROMAN[S.round?.id] || S.round?.id || "I"}`;
+  $("round-badge").textContent = limitText();
+  const n = S.round ? Number(S.round.name.replace(/\D+/g, "")) || 1 : 1;
+  $("round-no").textContent = `The Shelf · No. ${ROMAN[n] || n}`;
+}
+
+// what someone who isn't (or isn't yet) in the club sees instead of the shelf and chat
+function renderGate() {
+  const inside = !!S.me;
+  $("inside").hidden = !inside;
+  $("gate").hidden = inside;
+  $("mtabs").hidden = !inside;
+  if (inside) return;
+  const gate = $("gate");
+  if (S.missing) {
+    gate.replaceChildren(h("h2", null, "There's no club here"),
+      h("p", null, "Nobody has started a club at ", h("b", null, `/c/${SLUG}`), " yet. Check the link, or make it yours:"),
+      h("div", { class: "row center" }, h("a", { class: "btn big", href: "/" }, "Start a book club")));
+    return;
+  }
+  if (!S.club) { gate.replaceChildren(h("p", null, "Finding the club...")); return; }
+  gate.replaceChildren(
+    h("h2", null, "Members only in here"),
+    h("p", null, `${S.look.club_name} is a private book club. Members, sign in with your name and secret code.`),
+    h("div", { class: "row center" }, h("button", { type: "button", class: "btn big", onclick: openLogin }, "Sign in")),
+    h("p", { class: "small" }, "Want in? Ask someone in the club for the invite link. ",
+      h("a", { href: "/" }, "Or start your own book club.")));
 }
 
 function renderTicker() {
@@ -314,7 +347,7 @@ function renderShelf() {
           b.status === "pending" ? h("span", null, "waiting") : h("span", null, myPts ? h("span", { class: "you" }, `you ×${myPts} · `) : null, h("b", null, TIERS[ti].k), ` · ${pct}%`))));
   });
   // my empty spot sits on the shelf; everyone else still choosing gets one line under it
-  const open = S.members.filter((m) => !livePick(m.id));
+  const open = active().filter((m) => !livePick(m.id));
   if (S.me && !livePick(S.me.id)) cells.push(h("button", { type: "button", class: "cell you", onclick: openAdd },
     h("div", { class: "case blank" }, `+ shelve yours, ${S.me.name}`), h("div", { class: "edge" })));
   if (!cells.length) cells.push(h("div", { class: "cell open-slot" }, h("div", { class: "case blank" }, "the shelf is bare"), h("div", { class: "edge" })));
@@ -368,7 +401,7 @@ function renderChatMenu() {
 }
 function renderHere() {
   const ids = [...S.here];
-  $("here").replaceChildren(h("span", { class: "lbl" }, `here now (${ids.length}/${S.members.length || 10}):`),
+  $("here").replaceChildren(h("span", { class: "lbl" }, `here now (${ids.length}/${active().length || 1}):`),
     ...(ids.length ? ids.map((id) => nameEl(member(id))) : [h("span", { class: "lbl" }, "nobody... 🦗")]));
 }
 function msgEl(m) {
@@ -399,7 +432,7 @@ function renderSend() {
     const body = ta.value.trim();
     if (!body) return;
     ta.disabled = true;
-    try { await rpc("send_message", { p_token: S.token, p_body: body }); ta.value = ""; ta.dispatchEvent(new Event("input")); }
+    try { await rpc("send_message", { p_club: CID(), p_body: body }); ta.value = ""; ta.dispatchEvent(new Event("input")); }
     catch (e) { toast(errMsg(e), true); }
     ta.disabled = false; ta.focus();
   };
@@ -408,7 +441,9 @@ function renderSend() {
 }
 
 function renderAll() {
-  renderNav(); renderShelf(); renderChatMenu(); renderHere(); renderChat(); renderSend();
+  renderNav(); renderGate();
+  if (!S.me) return;
+  renderShelf(); renderChatMenu(); renderHere(); renderChat(); renderSend();
   if (S.openBookId) refreshBookDialog();
 }
 
@@ -428,41 +463,116 @@ function closeDialog() {
   $("layer").replaceChildren();
   S.openBookId = null; S.logOpen = false;
   // closing the admin dialog without saving puts the club's real look back
-  if (S.lookPreview) { S.lookPreview = false; applyLook(S.look); renderMast(); }
+  if (S.lookPreview) { S.lookPreview = false; applyLook(S.look, { remember: LOOK_KEY }); renderMast(); }
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("layer").firstChild) closeDialog(); });
 
-// sign in: pick name -> "tell me something only I would know" -> code
+// sign in: "who are you?" -> "tell me something only I would know" -> secret code
 function openLogin() {
-  const body = dialog("Sign in to Book Club");
-  body.append(h("h3", null, "Who are you?"),
-    h("div", { class: "who-grid" }, S.members.slice().sort((a, b) => a.name.localeCompare(b.name)).map((m) =>
-      h("button", { type: "button", class: "pick", onclick: () => askSecret(m) }, nameEl(m)))));
+  if (!S.club) return;
+  const body = dialog(`Sign in to ${S.look.club_name}`);
+  const inp = h("input", { type: "text", autocomplete: "username", placeholder: "your name in the club", maxLength: 24 });
+  const next = () => { if (inp.value.trim()) askSecret(inp.value.trim()); else inp.focus(); };
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") next(); });
+  body.append(h("h3", null, "Who are you?"), inp,
+    h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: next }, "That's me")),
+    h("small", null, "Not in the club yet? You need an invite link from someone who is."));
+  setTimeout(() => inp.focus(), 30);
 }
-function askSecret(m) {
-  const body = dialog(`Prove it, ${m.name}`);
-  const inp = h("input", { type: "text", id: "secret", autocomplete: "off", autocapitalize: "off", spellcheck: false, placeholder: "type it here...", maxLength: 60 });
+function askSecret(name) {
+  const body = dialog(`Prove it, ${name}`);
+  const inp = h("input", { type: "text", id: "secret", autocomplete: "off", autocapitalize: "off", spellcheck: false, placeholder: "your secret code...", maxLength: 60 });
   const err = h("div", { class: "err", role: "alert" });
   const go = async () => {
     err.textContent = "";
     try {
-      const r = await rpc("login", { p_name: m.name, p_code: inp.value });
+      await ensureUser();
+      const r = await rpc("login", { p_slug: SLUG, p_name: name, p_code: inp.value });
       if (!r.ok) { err.textContent = r.error; inp.select(); return; }
-      S.token = r.token; store.set("bc_token", r.token); S.me = r.member;
-      await loadMembers();
       closeDialog(); audio();
+      await enterClub();
       if (!S.me.setup_done) openSetup(); else toast(`Welcome back, ${S.me.name}!`);
-      afterAuthChange();
     } catch (e) { err.textContent = errMsg(e); }
   };
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   body.append(
-    h("p", { class: "q" }, "If you're really ", nameEl(m), ", tell me something only I would know..."),
+    h("p", { class: "q" }, `If you're really ${name}, tell me something only I would know...`),
     inp, err,
     h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: go }, "It's really me"),
       h("button", { type: "button", class: "btn", onclick: openLogin }, "That's not me")),
-    h("small", null, "(Hint: it's your two secret words. Same ones as Game Club.)"));
+    h("small", null, "(It's the secret code you picked when you joined. Forgot it? Ask your club's admin for a new-code link.)"));
   setTimeout(() => inp.focus(), 30);
+}
+
+// a secret code: typed twice so a typo doesn't lock you out
+function codeFields() {
+  const a = h("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: false, placeholder: "e.g. soggy waffle", maxLength: 60 });
+  const b = h("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: false, placeholder: "type it again", maxLength: 60 });
+  const check = () => {
+    if (a.value.replace(/[^a-z0-9]/gi, "").length < 6) return "Make your secret code at least 6 letters long (two silly words work great).";
+    if (a.value.trim().toLowerCase() !== b.value.trim().toLowerCase()) return "The two codes don't match.";
+    return "";
+  };
+  return { a, b, check, el: [h("label", { class: "fld" }, "Pick a secret code", a), h("label", { class: "fld" }, "Same code again", b)] };
+}
+
+// joining with the admin's invite link: /c/<address>?join=<code>
+function openJoin(invite) {
+  const body = dialog(`Join ${S.look.club_name}`);
+  const name = h("input", { type: "text", autocomplete: "off", placeholder: "what the club calls you", maxLength: 24 });
+  const code = codeFields();
+  const err = h("div", { class: "err", role: "alert" });
+  const go = async () => {
+    err.textContent = "";
+    if (!name.value.trim()) { err.textContent = "Type your name first."; return; }
+    const bad = code.check(); if (bad) { err.textContent = bad; return; }
+    btn.disabled = true;
+    try {
+      await ensureUser();
+      await rpc("join_club", { p_slug: SLUG, p_invite: invite, p_name: name.value, p_code: code.a.value });
+      history.replaceState(null, "", location.pathname + (PARAMS.get("c") ? `?c=${SLUG}` : ""));
+      closeDialog(); audio();
+      await enterClub();
+      openSetup();
+    } catch (e) { err.textContent = errMsg(e); btn.disabled = false; }
+  };
+  const btn = h("button", { type: "button", class: "btn big", onclick: go }, "Join the club");
+  body.append(
+    h("p", { class: "q" }, "Pull up a chair! Who are you?"),
+    h("label", { class: "fld" }, "Your name", name), ...code.el,
+    h("small", null, "Your name and secret code are how you sign in, on any phone or computer. Write the code down somewhere."),
+    err, h("div", { class: "row" }, btn));
+  setTimeout(() => name.focus(), 30);
+}
+
+// the admin's "pick a new code" link for someone who forgot theirs: /c/<address>?reset=<code>
+async function openReset(token) {
+  let who = null;
+  try { who = await rpc("reset_who", { p_slug: SLUG, p_reset: token }); } catch { /* shown below */ }
+  const body = dialog("Pick a new secret code");
+  if (!who) {
+    body.append(h("p", null, "That new-code link has expired or was already used. Ask your club's admin for another one."),
+      h("div", { class: "row" }, h("button", { type: "button", class: "btn", onclick: closeDialog }, "OK")));
+    return;
+  }
+  const code = codeFields();
+  const err = h("div", { class: "err", role: "alert" });
+  const go = async () => {
+    err.textContent = "";
+    const bad = code.check(); if (bad) { err.textContent = bad; return; }
+    try {
+      await ensureUser();
+      await rpc("use_reset", { p_slug: SLUG, p_reset: token, p_code: code.a.value });
+      history.replaceState(null, "", location.pathname + (PARAMS.get("c") ? `?c=${SLUG}` : ""));
+      closeDialog(); audio();
+      await enterClub();
+      toast(`All set, ${S.me.name}! New code saved.`);
+      if (!S.me.setup_done) openSetup();
+    } catch (e) { err.textContent = errMsg(e); }
+  };
+  body.append(h("p", { class: "q" }, `Hi ${who}! Pick a new secret code.`), ...code.el,
+    h("small", null, "This signs you out on your other phones and computers. Sign back in there with the new code."),
+    err, h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: go }, "Save my new code")));
 }
 
 // first sign-in: color + font
@@ -473,7 +583,8 @@ function openSetup() {
   const err = h("div", { class: "err", role: "alert" });
   const sw = h("div", { class: "sw" }), fonts = h("div", { class: "fonts" });
   const draw = () => {
-    const taken = new Map(S.members.filter((m) => m.color && m.id !== S.me.id).map((m) => [m.color, m.name]));
+    const taken = new Map(active().filter((m) => m.color && m.id !== S.me.id).map((m) => [m.color, m.name]));
+    if (PALETTE.every(([, c]) => taken.has(c))) taken.clear(); // a big club used them all up: share
     sw.replaceChildren(...PALETTE.map(([n, c]) => h("button", {
       type: "button", class: c === color ? "sel" : "", disabled: taken.has(c), vars: { "--c": c },
       onclick: () => { color = c; draw(); }, title: taken.has(c) ? `${taken.get(c)}'s color` : n,
@@ -487,14 +598,15 @@ function openSetup() {
     err.textContent = "";
     if (!color) { err.textContent = "Pick a color first."; return; }
     try {
-      S.me = await rpc("setup_profile", { p_token: S.token, p_color: color, p_font: font });
+      S.me = await rpc("setup_profile", { p_club: CID(), p_color: color, p_font: font });
       await loadMembers(); closeDialog(); renderAll(); toast("Lookin' cozy! ☕️");
+      if (S.me.is_admin && active().length === 1) openInvite(); // a brand-new club: time to invite people
     } catch (e) { err.textContent = errMsg(e); await loadMembers(); draw(); }
   };
   body.append(h("h3", null, "Pick your color (first come, first served)"), sw,
     h("h3", null, "Pick your font"), fonts,
     h("h3", null, "Lookin' good?"), preview, err,
-    h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: save }, "Enter Book Club")));
+    h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: save }, "Come on in")));
 }
 
 // add a book: search Open Library -> check pages -> put it on the shelf
@@ -502,6 +614,7 @@ function openAdd() {
   if (!S.me) return openLogin();
   if (livePick(S.me.id)) return toast("You already have a book on the shelf. Return it first (late fee!).", true);
   const body = dialog("Put a book on the shelf", { wide: true });
+  const limited = maxPages() != null; // no page limit = nothing waits for a page check
   const q = h("input", { type: "search", placeholder: "search books, novellas, short stories... (e.g. The Little Prince)", autocomplete: "off", maxLength: 80 });
   const results = h("div", { class: "results" });
   const detail = h("div");
@@ -531,20 +644,21 @@ function openAdd() {
       add.addEventListener("click", async () => {
         add.disabled = true;
         try {
-          const res = await callFn({ action: "add", token: S.token, key: r.key });
+          const res = await callFn({ action: "add", key: r.key });
           closeDialog(); await refreshShelf();
           if (res.book?.status === "active") celebrate(); else toast("Sent! It goes on the shelf once the pages get counted.");
         } catch (e) { toast(errMsg(e), true); add.disabled = false; }
       });
       // or just one short story out of this book (opens by itself when the whole book is too long)
       const storyIn = h("input", { type: "text", placeholder: "story title (e.g. Best New Horror)", maxLength: 200 });
-      const storyBtn = h("button", { type: "button", class: "btn" }, "Send the story for a page check");
+      const storyBtn = h("button", { type: "button", class: "btn" }, limited ? "Send the story for a page check" : "Put the story on the shelf");
       const sendStory = async () => {
         if (!storyIn.value.trim()) return toast("Type the story's title first.", true);
         storyBtn.disabled = true;
         try {
-          await callFn({ action: "add_story", token: S.token, key: r.key, story: storyIn.value });
-          closeDialog(); await refreshShelf(); toast("Sent! The story goes on the shelf once its pages get counted.");
+          const res = await callFn({ action: "add_story", key: r.key, story: storyIn.value });
+          closeDialog(); await refreshShelf();
+          if (res.book?.status === "active") celebrate(); else toast("Sent! The story goes on the shelf once its pages get counted.");
         } catch (e) { toast(errMsg(e), true); storyBtn.disabled = false; }
       };
       storyBtn.addEventListener("click", sendStory);
@@ -552,7 +666,7 @@ function openAdd() {
       const story = h("details", { class: "story", open: !v.ok },
         h("summary", null, v.ok ? "📖 Just reading one story from this book?" : "📖 Too long? Just read one story from it!"),
         h("div", { class: "row" }, storyIn, storyBtn),
-        h("small", null, `It goes on the shelf as the story, "from ${r.title}", once its pages get counted.`));
+        h("small", null, limited ? `It goes on the shelf as the story, "from ${r.title}", once its pages get counted.` : `It goes on the shelf as the story, "from ${r.title}".`));
       const fake = { title: r.title, author: r.author };
       detail.replaceChildren(h("div", { class: "book-top" },
         h("div", { class: "case" }, r.cover ? h("img", { src: r.cover, alt: `Cover of ${r.title}`, onerror: (e) => e.target.replaceWith(plainCover(fake)) }) : plainCover(fake)),
@@ -564,19 +678,22 @@ function openAdd() {
   const manual = h("input", { type: "text", placeholder: "book title", maxLength: 200 });
   const manualBy = h("input", { type: "text", placeholder: "author (optional)", maxLength: 200 });
   const manualFrom = h("input", { type: "text", placeholder: "short story? the book it's in (optional)", maxLength: 200 });
-  const manualBtn = h("button", { type: "button", class: "btn" }, "Send it for a check");
+  const manualBtn = h("button", { type: "button", class: "btn" }, limited ? "Send it for a check" : "Put it on the shelf");
   manualBtn.addEventListener("click", async () => {
     if (!manual.value.trim()) return toast("Type the title first.", true);
     manualBtn.disabled = true;
-    try { await callFn({ action: "add_manual", token: S.token, title: manual.value, author: manualBy.value, from: manualFrom.value }); closeDialog(); await refreshShelf(); toast("Sent! It goes on the shelf once the pages get counted."); }
+    try {
+      const res = await callFn({ action: "add_manual", title: manual.value, author: manualBy.value, from: manualFrom.value }); closeDialog(); await refreshShelf();
+      if (res.book?.status === "active") celebrate(); else toast("Sent! It goes on the shelf once the pages get counted.");
+    }
     catch (e) { toast(errMsg(e), true); manualBtn.disabled = false; }
   });
-  body.append(h("h3", null, `Rule: a book, novella or short story under ${maxPages()} pages`),
+  body.append(h("h3", null, maxPages() == null ? "Pick a book, novella or short story" : `Rule: a book, novella or short story under ${maxPages()} pages`),
     h("small", { class: "tip" }, "Short story inside a bigger book? Search the book, pick it, then choose \"just one story.\""),
     q, results, detail,
     h("details", null, h("summary", null, "Can't find it?"),
       h("div", { class: "manual" }, manual, manualBy, manualFrom, manualBtn),
-      h("small", null, "The pages get counted by hand before it goes on the shelf.")));
+      limited ? h("small", null, "The pages get counted by hand before it goes on the shelf.") : null));
   setTimeout(() => q.focus(), 30);
 }
 
@@ -606,7 +723,7 @@ async function refreshBookDialog() {
       b.from_title ? h("div", null, h("b", null, "A story from: "), h("i", null, b.from_title)) : null,
       b.author ? h("div", null, h("b", null, "By: "), b.author) : null,
       h("div", null, "Picked by ", nameEl(picker)),
-      h("div", null, h("b", null, "Length: "), b.pages ? `about ${b.pages} pages${b.pages_source === "admin" ? " (counted by hand)" : ""}` : "unknown (needs a page check)"),
+      h("div", null, h("b", null, "Length: "), b.pages ? `about ${b.pages} pages${b.pages_source === "admin" ? " (counted by hand)" : ""}` : b.status === "pending" ? "unknown (needs a page check)" : "unknown"),
       b.status === "active" ? h("div", null, h("b", null, "Bookmarks: "), `${n} · ${pct}% of all of them · `, h("span", { class: "tier" }, TIERS[ti].a, " ", TIERS[ti].k.toLowerCase())) : null,
       b.status === "won" ? h("div", { class: "ok" }, "📚 WE READ THIS ONE") : null,
       b.ol_key ? h("a", { href: `https://openlibrary.org${b.ol_key}`, target: "_blank", rel: "noopener" }, "See it on Open Library ↗") : null));
@@ -623,7 +740,7 @@ async function refreshBookDialog() {
         type: "button", class: "btn" + (mineNow === p ? " on" : ""), "aria-pressed": String(mineNow === p),
         disabled: mineNow !== p && usedElsewhere + p > 3,
         onclick: async () => {
-          try { await rpc("set_vote", { p_token: S.token, p_book_id: id, p_points: mineNow === p ? 0 : p }); await refreshShelf(); }
+          try { await rpc("set_vote", { p_club: CID(), p_book_id: id, p_points: mineNow === p ? 0 : p }); await refreshShelf(); }
           catch (e) { toast(errMsg(e), true); }
         },
       }, label)))));
@@ -635,7 +752,7 @@ async function refreshBookDialog() {
     const box = h("div");
     const ask = () => box.replaceChildren(h("div", { class: "confirm" }, h("b", null, "Return it early? You'll get +1 late fee and everyone will know. 📕"),
       h("div", { class: "row" }, h("button", { type: "button", class: "btn red", onclick: async () => {
-        try { await rpc("withdraw_book", { p_token: S.token }); closeDialog(); await Promise.all([refreshShelf(), loadMembers()]); renderAll(); tsk(); }
+        try { await rpc("withdraw_book", { p_club: CID() }); closeDialog(); await Promise.all([refreshShelf(), loadMembers()]); renderAll(); tsk(); }
         catch (e) { toast(errMsg(e), true); }
       } }, "Yes, return it"), h("button", { type: "button", class: "btn", onclick: () => box.replaceChildren(btn) }, "Never mind"))));
     const btn = h("button", { type: "button", class: "btn red", onclick: ask }, "Return my pick early");
@@ -646,11 +763,11 @@ async function refreshBookDialog() {
     const pgs = h("input", { type: "number", min: "1", step: "1", placeholder: "pages", vars: { width: "100px" } });
     const adminRow = h("div", { class: "row" });
     if (b.status === "pending") adminRow.append(h("span", null, "Pages:"), pgs, h("button", { type: "button", class: "btn", onclick: async () => {
-      try { await rpc("approve_book", { p_token: S.token, p_book_id: id, p_pages: Math.round(Number(pgs.value)) }); await refreshShelf(); toast("Done."); }
+      try { await rpc("approve_book", { p_club: CID(), p_book_id: id, p_pages: Math.round(Number(pgs.value)) }); await refreshShelf(); toast("Done."); }
       catch (e) { toast(errMsg(e), true); }
     } }, "Approve"));
     adminRow.append(h("button", { type: "button", class: "btn red", onclick: async () => {
-      try { await rpc("pull_book", { p_token: S.token, p_book_id: id }); closeDialog(); await refreshShelf(); toast("Taken off the shelf."); }
+      try { await rpc("pull_book", { p_club: CID(), p_book_id: id }); closeDialog(); await refreshShelf(); toast("Taken off the shelf."); }
       catch (e) { toast(errMsg(e), true); }
     } }, "Take it off the shelf"));
     parts.push(h("div", { class: "confirm" }, h("b", null, "Admin"), adminRow));
@@ -664,7 +781,7 @@ async function refreshBookDialog() {
     const post = h("button", { type: "button", class: "btn", onclick: async () => {
       if (!ta.value.trim()) return;
       post.disabled = true;
-      try { await rpc("add_note", { p_token: S.token, p_book_id: id, p_body: ta.value }); ta.value = ""; ta.dispatchEvent(new Event("input")); await loadNotes(id, notesBox); }
+      try { await rpc("add_note", { p_club: CID(), p_book_id: id, p_body: ta.value }); ta.value = ""; ta.dispatchEvent(new Event("input")); await loadNotes(id, notesBox); }
       catch (e) { toast(errMsg(e), true); }
       post.disabled = false;
     } }, "Post note");
@@ -687,7 +804,7 @@ async function openLog() {
   S.logOpen = true;
   const list = h("div", { class: "loglist glit" }, "loading...");
   body.append(h("small", null, "Everything that happened, newest first. Colors = who did it."), list);
-  const { data } = await sb.from("log").select("*").order("created_at", { ascending: false }).limit(300);
+  const { data } = await sb.from("log").select("*").eq("club_id", CID()).order("created_at", { ascending: false }).limit(300);
   const icon = { join: "👋", suggest: "📖", vote: "🔖", withdraw: "📕", pull: "🚫", approve: "✅", round: "📚" };
   list.replaceChildren(...(data?.length ? data.map((l) => h("p", { vars: { "--mc": member(l.member_id)?.color || "#ddd" } },
     h("span", { class: "ts" }, `${fmtDay(l.created_at)} ${fmtTime(l.created_at)}`), `${icon[l.kind] || "•"} ${l.text}`)) : [h("p", null, "Nothing yet. Go pick a book!")]));
@@ -703,8 +820,8 @@ async function openLoveNotes() {
   const body = dialog("🔮 Crystal Ball of Encouragement and Love", { wide: true });
   const list = h("div", { class: "lnotes" }, "loading...");
   body.append(list);
-  try { await rpc("archive_love_notes", {}); } catch { /* still show what's saved */ }
-  const { data } = await sb.from("love_notes").select("day,body,likes").order("day", { ascending: false });
+  try { await rpc("archive_love_notes", { p_club: CID() }); } catch { /* still show what's saved */ }
+  const { data } = await sb.from("love_notes").select("day,body,likes").eq("club_id", CID()).order("day", { ascending: false });
   const notes = data || [];
   if (!notes.length) { list.replaceChildren(h("p", null, "Nothing saved yet. Today's saying gets saved at midnight, so go give the crystal ball some love!")); return; }
   const best = Math.max(...notes.map((n) => n.likes));
@@ -717,7 +834,7 @@ async function openLoveNotes() {
 function openRules() {
   const body = dialog("The Rules");
   body.append(h("ol", { class: "rules" },
-    h("li", null, `One pick each: a book, novella or short story under ${maxPages()} pages.`),
+    h("li", null, maxPages() == null ? "One pick each: a book, novella or short story, any length." : `One pick each: a book, novella or short story under ${maxPages()} pages.`),
     h("li", null, "A short story from inside a bigger book counts. Search the book and pick \"just one story.\""),
     h("li", null, "You get 3 🔖 bookmarks to vote with. Put 2 in one book for a big vote."),
     h("li", null, "Returning your pick early = +1 late fee. Forever."),
@@ -732,7 +849,7 @@ function openAdmin() {
   const ask = () => box.replaceChildren(h("div", { class: "confirm" },
     h("b", null, leader ? `${leader.title} wins with ${per.get(leader.id) || 0} 🔖, and the shelf gets cleared. Do it?` : "No books on the shelf yet."),
     h("div", { class: "row" }, h("button", { type: "button", class: "btn red", disabled: !leader, onclick: async () => {
-      try { await rpc("close_round", { p_token: S.token }); closeDialog(); await refreshShelf(); celebrate("WE'RE READING IT!"); }
+      try { await rpc("close_round", { p_club: CID() }); closeDialog(); await refreshShelf(); celebrate("WE'RE READING IT!"); }
       catch (e) { toast(errMsg(e), true); }
     } }, "Yes, close it"), h("button", { type: "button", class: "btn", onclick: () => box.replaceChildren(closeBtn) }, "Not yet"))));
   const closeBtn = h("button", { type: "button", class: "btn big", onclick: ask }, "Crown the winner + clear the shelf");
@@ -742,8 +859,112 @@ function openAdmin() {
     pending.length ? h("div", null, pending.map((b) => h("div", { class: "row" }, h("span", null, `${b.title} (${member(b.member_id)?.name})`),
       h("button", { type: "button", class: "btn", onclick: () => openBook(b.id) }, "Check it")))) : h("span", null, "Nothing waiting."),
     h("h3", null, "Pick the winner"), box,
-    h("small", null, "Need a new code for a member? Ask Claude to run scripts/set_codes.py with their name."),
+    ...membersAdmin(),
+    ...pageLimitAdmin(),
+    deleteClubAdmin(),
     ...lookPicker());
+}
+
+// a link people can copy (or share, on phones)
+function linkBox(link, note) {
+  const inp = h("input", { type: "text", readOnly: true, value: link, onfocus: (e) => e.target.select() });
+  const copy = h("button", { type: "button", class: "btn", onclick: async () => {
+    try { await navigator.clipboard.writeText(link); toast("Copied! Paste it in a text or email."); }
+    catch { inp.focus(); inp.select(); toast("Select the link and copy it.", true); }
+  } }, "Copy");
+  const share = navigator.share ? h("button", { type: "button", class: "btn", onclick: () => navigator.share({ title: S.look.club_name, url: link }).catch(() => {}) }, "Share") : null;
+  return h("div", { class: "linkbox" }, h("div", { class: "row" }, inp, copy, share), note ? h("small", null, note) : null);
+}
+
+// right after starting a club: here's the link to send people
+async function openInvite() {
+  const body = dialog("Invite your friends");
+  body.append(h("p", { class: "q" }, "Your shelf is ready! Now send this link to everyone you want in the club."), h("div", null, "loading..."));
+  try {
+    const info = await rpc("club_admin", { p_club: CID() });
+    body.lastChild.replaceWith(linkBox(clubUrl(`?join=${info.invite_code}`), "They pick their own name and secret code. You can find this link again in Admin."));
+    body.append(h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: closeDialog }, "Done")));
+  } catch (e) { body.lastChild.replaceWith(h("span", { class: "err" }, errMsg(e))); }
+}
+
+// members: the invite link, and new-code links / admin / remove for each person
+function membersAdmin() {
+  const invite = h("div", null, "loading the invite link...");
+  const drawInvite = async () => {
+    try {
+      const info = await rpc("club_admin", { p_club: CID() });
+      const again = h("button", { type: "button", class: "btn", onclick: () => invite.replaceChildren(h("div", { class: "confirm" },
+        h("b", null, "Make a new invite link? The old one stops working, so anyone who hasn't joined yet needs the new one."),
+        h("div", { class: "row" }, h("button", { type: "button", class: "btn red", onclick: async () => {
+          try { await rpc("new_invite", { p_club: CID() }); toast("New invite link made."); } catch (e) { toast(errMsg(e), true); }
+          drawInvite();
+        } }, "Yes, new link"), h("button", { type: "button", class: "btn", onclick: drawInvite }, "Never mind")))) }, "Make a new link");
+      invite.replaceChildren(linkBox(clubUrl(`?join=${info.invite_code}`),
+        "Send this to anyone you want in the club. They pick their own name and secret code. (Up to 50 people.)"), h("div", { class: "row" }, again));
+    } catch (e) { invite.replaceChildren(h("span", { class: "err" }, errMsg(e))); }
+  };
+  drawInvite();
+
+  const list = h("div", { class: "mlist" });
+  const drawList = () => {
+    const admins = active().filter((m) => m.is_admin).length;
+    list.replaceChildren(...active().map((m) => {
+      const extra = h("div", { class: "mx" });
+      const act = (label, fn, cls = "btn") => h("button", { type: "button", class: cls, onclick: fn }, label);
+      const resetLink = async () => {
+        try {
+          const tok = await rpc("make_reset_link", { p_club: CID(), p_member: m.id });
+          extra.replaceChildren(linkBox(clubUrl(`?reset=${tok}`), `Send this to ${m.name}. It lets them pick a new secret code. Works once, for 7 days.`));
+        } catch (e) { toast(errMsg(e), true); }
+      };
+      const remove = () => extra.replaceChildren(h("div", { class: "confirm" },
+        h("b", null, `Take ${m.name} out of the club? They get signed out and can't come back in unless you send them the invite link again. Their pick comes off the shelf.`),
+        h("div", { class: "row" }, act("Yes, take them out", async () => {
+          try { await rpc("remove_member", { p_club: CID(), p_member: m.id }); await loadInside(); renderAll(); drawList(); toast(`${m.name} is out of the club.`); }
+          catch (e) { toast(errMsg(e), true); }
+        }, "btn red"), act("Never mind", () => extra.replaceChildren()))));
+      const setAdmin = async (on) => {
+        try { await rpc("set_admin", { p_club: CID(), p_member: m.id, p_on: on }); await loadMembers(); drawList(); renderNav(); }
+        catch (e) { toast(errMsg(e), true); }
+      };
+      const me = m.id === S.me.id;
+      return h("div", { class: "mrow" },
+        h("div", { class: "row" }, nameEl(m), m.is_admin ? h("span", { class: "tagx" }, "admin") : null, me ? h("span", { class: "tagx you" }, "you") : null,
+          h("span", { class: "grow" }),
+          me ? null : act("New-code link", resetLink),
+          m.is_admin ? (admins > 1 ? act(me ? "Stop being admin" : "Not admin", () => setAdmin(false)) : null) : act("Make admin", () => setAdmin(true)),
+          me ? null : act("Take out", remove, "btn red")),
+        extra);
+    }));
+  };
+  drawList();
+  return [h("h3", null, "Members"), h("b", { class: "kicker" }, "Invite link"), invite,
+    h("b", { class: "kicker" }, `Who's in (${active().length})`), list];
+}
+
+// the page limit: a number, or blank for any length
+function pageLimitAdmin() {
+  const inp = h("input", { type: "number", min: "10", max: "2000", step: "10", placeholder: "no limit", value: maxPages() ?? "", vars: { width: "120px" } });
+  const save = h("button", { type: "button", class: "btn", onclick: async () => {
+    const v = inp.value.trim();
+    try {
+      await rpc("set_page_limit", { p_club: CID(), p_pages: v === "" ? null : Math.round(Number(v)) });
+      await refreshShelf(); toast(v === "" ? "Any length goes now." : `Picks have to be under ${Math.round(Number(v))} pages now.`);
+    } catch (e) { toast(errMsg(e), true); }
+  } }, "Save");
+  return [h("h3", null, "Page limit"),
+    h("small", { class: "tip" }, "Leave it blank for any length. With a limit, books a little over (20%) get an \"ok, just this once\" and books with no page count wait for you to count them."),
+    h("div", { class: "row" }, h("span", null, "Picks have to be under"), inp, h("span", null, "pages"), save)];
+}
+
+function deleteClubAdmin() {
+  const inp = h("input", { type: "text", autocomplete: "off", placeholder: SLUG, vars: { width: "220px" } });
+  return h("details", { class: "danger" }, h("summary", null, "Delete this club"),
+    h("p", null, "This deletes everything: every member, book, vote, note and chat message. It can't be undone. To be sure, type the club's address (", h("b", null, SLUG), ")."),
+    h("div", { class: "row" }, inp, h("button", { type: "button", class: "btn red", onclick: async () => {
+      try { await rpc("delete_club", { p_club: CID(), p_confirm: inp.value }); store.set(LOOK_KEY, null); location.href = "/"; }
+      catch (e) { toast(errMsg(e), true); }
+    } }, "Delete it forever")));
 }
 
 // the club's look: name, tagline, colors, wallpaper, frame. Clicking previews it on the whole page;
@@ -775,9 +996,9 @@ function lookPicker() {
     if (!name.value.trim()) return toast("The club needs a name.", true);
     save.disabled = true;
     try {
-      const row = await rpc("set_look", { p_token: S.token, p_name: name.value, p_tagline: tag.value,
+      const row = await rpc("set_look", { p_club: CID(), p_name: name.value, p_tagline: tag.value,
         p_colorway: draft.colorway, p_wallpaper: draft.wallpaper, p_frame: draft.frame });
-      S.look = lookOf(row); S.lookPreview = false; applyLook(S.look); renderMast();
+      S.look = lookOf(row); S.lookPreview = false; applyLook(S.look, { remember: LOOK_KEY }); renderMast();
       toast("Saved. Everyone sees the new look now.");
     } catch (e) { toast(errMsg(e), true); }
     save.disabled = false;
@@ -826,11 +1047,12 @@ function tsk() {
 }
 
 // ---------- sign in/out + presence ----------
-let room = null;
+// "who's here" is a private Realtime channel per club: only signed-in members can join it
+let room = null, live = null;
 function setupPresence() {
-  room = sb.channel("room", { config: { presence: { key: "tab-" + Math.random().toString(36).slice(2) } } });
+  stopPresence();
+  room = sb.channel(`club:${CID()}`, { config: { private: true, presence: { key: "tab-" + Math.random().toString(36).slice(2) } } });
   room.on("presence", { event: "sync" }, () => {
-    // only real members count; visitors never track, and anything else is ignored
     const now = new Set();
     for (const metas of Object.values(room.presenceState())) for (const m of metas) if (member(m.member_id)) now.add(m.member_id);
     if (S.hereReady) {
@@ -839,7 +1061,19 @@ function setupPresence() {
     }
     S.here = now; S.hereReady = true; renderHere();
   });
-  room.subscribe((status) => { if (status === "SUBSCRIBED") trackPresence(); });
+  const ch = room;
+  ch.subscribe((status) => {
+    if (ch !== room) return; // an old room we already left
+    if (status === "SUBSCRIBED") trackPresence();
+    else if (S.me) { clearTimeout(presenceRetry); presenceRetry = setTimeout(() => { if (ch === room && S.me) setupPresence(); }, 5000); } // dropped: try again
+  });
+}
+let presenceRetry = 0;
+function stopPresence() {
+  const old = room;
+  room = null; S.here = new Set(); S.hereReady = false;
+  clearTimeout(presenceRetry);
+  if (old) sb.removeChannel(old);
 }
 async function trackPresence() {
   if (!room) return;
@@ -856,38 +1090,54 @@ function toggleChatOn() {
   trackPresence(); renderChatMenu(); renderSend();
 }
 async function signOut() {
-  try { await rpc("logout", { p_token: S.token }); } catch { /* already gone */ }
-  S.token = null; S.me = null; store.set("bc_token", null);
-  afterAuthChange(); toast("Signed out. Bye! 👋");
+  try { await rpc("logout", { p_club: CID() }); } catch { /* already gone */ }
+  S.me = null; stopLive();
+  await loadInside(); renderAll(); pep?.authChanged();
+  toast("Signed out. Bye! 👋");
+}
+// just became a member on this page (signed in, joined, new code): load everything and go live
+async function enterClub() {
+  await loadClub();
+  await loadInside();
+  renderAll(); startLive(); pep?.authChanged();
 }
 let pep = null;
-function afterAuthChange() { trackPresence(); renderAll(); pep?.authChanged(); }
 
 // ---------- live updates ----------
 let shelfTimer = null;
 async function refreshShelf() { await loadShelf(); renderNav(); renderShelf(); if (S.openBookId) refreshBookDialog(); }
 const refreshShelfSoon = () => { clearTimeout(shelfTimer); shelfTimer = setTimeout(refreshShelf, 250); };
-function setupRealtime() {
-  sb.channel("db")
-    .on("postgres_changes", { event: "*", schema: "public", table: "books" }, refreshShelfSoon)
-    .on("postgres_changes", { event: "*", schema: "public", table: "votes" }, refreshShelfSoon)
-    .on("postgres_changes", { event: "*", schema: "public", table: "rounds" }, refreshShelfSoon)
-    .on("postgres_changes", { event: "*", schema: "public", table: "members" }, async () => { await loadMembers(); renderAll(); })
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (p) => {
+async function startLive() {
+  stopLive();
+  if (!S.me) return;
+  const tok = await accessToken();
+  if (tok) sb.realtime.setAuth(tok);
+  const filter = `club_id=eq.${CID()}`;
+  live = sb.channel(`db:${CID()}`)
+    .on("postgres_changes", { event: "*", schema: "public", table: "books", filter }, refreshShelfSoon)
+    .on("postgres_changes", { event: "*", schema: "public", table: "votes", filter }, refreshShelfSoon)
+    .on("postgres_changes", { event: "*", schema: "public", table: "rounds", filter }, refreshShelfSoon)
+    .on("postgres_changes", { event: "*", schema: "public", table: "members", filter }, async () => { await loadMembers(); renderAll(); })
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter }, (p) => {
       S.messages.push(p.new); if (S.messages.length > 200) S.messages.shift();
       renderChat();
       if (S.tab !== "chat" && matchMedia("(max-width: 820px)").matches) { S.unread++; $("unread").hidden = false; $("unread").textContent = S.unread; }
     })
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: "notes" }, (p) => {
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "notes", filter }, (p) => {
       if (S.openBookId === p.new.book_id) { const box = $("layer").querySelector(".notes"); if (box) loadNotes(p.new.book_id, box); }
     })
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: "log" }, () => { if (S.logOpen) openLog(); })
-    .on("postgres_changes", { event: "*", schema: "public", table: "club_look" }, (p) => {
-      if (!p.new?.id) return;
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "log", filter }, () => { if (S.logOpen) openLog(); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "club_look", filter }, (p) => {
+      if (!p.new?.club_id) return;
       S.look = lookOf(p.new);
-      if (!S.lookPreview) { applyLook(S.look); renderMast(); }
+      if (!S.lookPreview) { applyLook(S.look, { remember: LOOK_KEY }); renderMast(); }
     })
     .subscribe();
+  setupPresence();
+}
+function stopLive() {
+  if (live) sb.removeChannel(live);
+  live = null; stopPresence();
 }
 
 // ---------- mobile tabs ----------
@@ -902,14 +1152,22 @@ $("mtabs").addEventListener("click", (e) => {
 
 // ---------- go ----------
 (async function start() {
-  if (!document.documentElement.style.getPropertyValue("--frame")) applyLook(S.look, { remember: false });
+  if (!SLUG) { location.replace("/"); return; }
+  if (!document.documentElement.style.getPropertyValue("--frame")) applyLook(S.look);
   renderMast();
+  try { await claimOldSession(); } catch { /* keep the old sign-in and try again next time */ }
   try {
-    await Promise.all([loadMembers(), loadShelf(), loadMessages(), loadFacts(), loadLook(), checkSession()]);
-  } catch (e) { toast("Couldn't reach Book Club's database. Try refreshing.", true); }
-  if (S.me) S.me = member(S.me.id) || S.me;
+    await loadClub();
+    await Promise.all([loadInside(), loadFacts()]);
+  } catch (e) { toast("Couldn't reach the club's database. Try refreshing.", true); }
   renderTicker(); renderAll();
-  pep = initPep({ sb, rpc, h, toast, audio, getToken: () => S.token });
-  setupRealtime(); setupPresence();
-  if (S.me && !S.me.setup_done) openSetup();
+  pep = initPep({ sb, rpc, h, toast, audio, club: CID, isMember: () => !!S.me });
+  startLive();
+  const join = PARAMS.get("join"), reset = PARAMS.get("reset");
+  const clean = () => history.replaceState(null, "", location.pathname + (PARAMS.get("c") ? `?c=${SLUG}` : ""));
+  if (!S.club) return;
+  if (reset) openReset(reset);
+  else if (join && S.me) { clean(); toast(`You're already in ${S.look.club_name}!`); }
+  else if (join) openJoin(join);
+  else if (S.me && !S.me.setup_done) openSetup();
 })();

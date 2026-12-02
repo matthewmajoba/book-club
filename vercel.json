@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/c/:slug", "destination": "/club.html" },
+    { "source": "/c/:slug/", "destination": "/club.html" }
+  ]
+}

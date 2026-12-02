@@ -1,27 +1,54 @@
 # Book Club — Build Plan
 
-A copy of Game Club (`../Game Club`), re-themed as a cozy mid-2000s book club. Same members, same
-secret words, same features; books instead of games.
+Started as a copy of Game Club (`../Game Club`), re-themed as a cozy mid-2000s book club for our
+friends. Since 2026-12-01 it hosts **many clubs**: anyone can start their own (see "Many clubs").
 
-## Members
+## Many clubs (2026-12-01)
+- **Welcome page** (`/`, `index.html`): "Start a Book Club" (club name, address, your name, secret
+  code typed twice) and "Your clubs" for clubs this browser is signed in to. A browser that was
+  signed in the old way gets sent straight to its club.
+- **A club lives at `/c/<address>`** (`club.html`; `vercel.json` rewrites, `scripts/dev_server.py`
+  does the same locally). Addresses: 3–40 lowercase letters, numbers and dashes, picked at creation
+  (made from the name), can't be changed from the site.
+- **Private:** only members can read a club's rows (RLS: `private.is_member(club_id)`). Visitors
+  see just the club's name + look and a "Members only in here" page.
+- **Sign-in:** every browser that starts, joins or signs in gets a Supabase Auth **anonymous** user.
+  Typing your name + secret code links it to your member (`private.logins`). Codes: at least 6
+  letters/numbers, any case/spacing, bcrypt-hashed; 5 wrong guesses = 10-minute lockout.
+  Email sign-in is next (needs our own domain + an email-sending account): it upgrades the same
+  auth user, so the member links carry over.
+- **Joining:** the admin shares an invite link (`?join=<code>`, Admin → Members; "Make a new link"
+  retires the old one). Up to 50 members per club. Names are unique inside a club.
+- **Forgot your code:** the admin makes a one-time "new-code link" (`?reset=<code>`, 7 days).
+  Picking a new code signs that person out everywhere else.
+- **Admin → Members:** make/stop admin (at least one admin stays), take someone out (signed out,
+  their pick comes off the shelf, history stays; the invite link lets them back in as the same
+  member). **Page limit:** a number or blank for any length (new clubs start with no limit).
+  **Delete this club:** type the address to confirm; deletes everything.
+- Limits: 5 clubs per browser, 40 new clubs per hour site-wide; Supabase allows 30 anonymous
+  sign-ins per hour per IP address (raise it in the dashboard before a big in-store event).
+- "Who's here" is a private Realtime channel `club:<id>` (policies on `realtime.messages`).
+- **Our club** is club #1 at `/c/book-club` (birthday 2026-11-15, for the Love Notes archive).
+  Friends keep their codes; browsers signed in before the change move over without typing.
+
+## Members of our club
 Hannah, Junior, Katie, Sarah, Anthony, Giselle, Michael, Kat, Kalon, Matt (admin).
-Secret words are the same as Game Club's: the bcrypt hashes were copied over from Game Club's
-database when Book Club was set up (2026-11-15). After that the two are separate, so a new code
-from `scripts/set_codes.py` here only changes Book Club. Everyone picks a new color + font on
-their first Book Club sign-in (the palette and fonts are cozier than Game Club's).
+Their secret words were copied from Game Club when Book Club was set up (2026-11-15). The old
+`scripts/set_codes.py` is gone: a forgotten code now gets a new-code link from Admin → Members.
 
 ## Stack
 - **Database / backend:** Supabase (free tier), project `book-club`, ref `jpykodpgyrwybapgnbrv`,
   region us-east-1, created 2026-11-15 via CLI. Keys + DB password live only in `.env.local`.
   Free projects pause after ~1 week of no activity; restore with one click.
-- **Hosting:** Vercel, live at https://book-club-liart-six.vercel.app (Open Graph tags in `index.html` use this address; update them if the domain changes), imported from GitHub (github.com/matthewmajoba/book-club, public, no secrets).
+- **Hosting:** Vercel, live at https://book-club-liart-six.vercel.app (Open Graph tags in `index.html` and `club.html` use this address; update them if the domain changes), imported from GitHub (github.com/matthewmajoba/book-club, public, no secrets).
   `.vercelignore` keeps secrets, scripts and supabase/ off the live site.
 - **Book data:** Open Library (no account or key). Search + page counts via the `books` Edge
   Function (`number_of_pages_median` across editions). Covers from `covers.openlibrary.org`.
   Page counts are looked up on the server, never trusted from the browser.
 
 ## Rules
-- One pick each on the shelf: a book, novella or short story **under 150 pages** (`rounds.max_pages`).
+- One pick each on the shelf: a book, novella or short story under the club's page limit (`rounds.max_pages`;
+  ours is **150**, new clubs start with none, so nothing waits for a page check there).
   - ≤ 150: fine. 151–180 (up to 20% over): "ok but just this once cause I love you!" Over 180: blocked.
   - **Short stories from inside a bigger book** (e.g. "Best New Horror" from 20th Century Ghosts): search the
     book, pick it, open "Just reading one story from this book?" (opens by itself when the book is too long) and type
@@ -47,10 +74,10 @@ their first Book Club sign-in (the palette and fonts are cozier than Game Club's
 - Buttons are little granny squares (dark edge, two rounds, a dotted center), each a different color.
 - **The admin picks the look** (Admin → The look): club name, tagline, yarn colors (7), photo
   wallpaper (15) and crochet border (5: three rounds, shell stitch, granny squares, ric-rac,
-  blanket stitch). Clicking previews it only for the admin; Save writes `club_look` (one row,
+  blanket stitch). Clicking previews it only for the admin; Save writes `club_look` (one row per club,
   `set_look` RPC; columns colorway = yarn, wallpaper, frame) and everyone's page switches live.
   Unknown names fall back to the defaults (rainbow / granny / rounds). A small script in
-  `index.html` puts the last-seen look back before first paint.
+  `club.html` puts that club's last-seen look (`bc_look:<address>`) back before first paint.
 - Masthead: the club name huge with stacked yarn-colored shadows, the tagline,
   and a "now reading" tag. The menu
   is its own row of granny-square buttons under it, so nothing ever covers it.
@@ -72,5 +99,5 @@ their first Book Club sign-in (the palette and fonts are cozier than Game Club's
 - New migration file: `npx supabase db push`.
 - Function: `npx supabase functions deploy books --no-verify-jwt --use-api`.
 - Preview image + icons: `python scripts/make_share_images.py` (draws the default granny look).
-  When the picture changes, give it a new file name in the script and in `index.html`'s og:image /
+  When the picture changes, give it a new file name in the script and in `index.html`'s and `club.html`'s og:image /
   twitter:image tags: chat apps cache link previews by the image's address.

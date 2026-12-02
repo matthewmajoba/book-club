@@ -1,16 +1,19 @@
 # Book Club
 
-Our cozy little book club, in a deliberately mid-2000s-looking site. Built from Game Club:
-everyone puts one short book on the shelf, spends 3 🔖 bookmarks on the ones they want to read,
-and chats in an old-school chat room.
+A cozy little website for book clubs, in a deliberately mid-2000s-looking, granny-square style.
+Anyone can start a club at `/c/<address>`: everyone puts one book on the shelf, spends 3 🔖
+bookmarks on the ones they want to read, and chats in an old-school chat room.
 
-- `index.html`, `css/`, `js/`: the site (plain HTML/CSS/JS, no build step).
+- `index.html` + `js/welcome.js`: the welcome page (start a club, or get back to yours).
+- `club.html` + `js/app.js`: one club's page (`/c/<address>`, see `vercel.json`).
+- `js/db.js`: the database connection and this browser's sign-in. `js/look.js`: the club's look.
 - `supabase/migrations/`: database tables, rules and seed data.
 - `supabase/functions/books/`: server function for Open Library search + page counts.
-- `scripts/set_codes.py`: gives members new two-word secret codes.
 - `scripts/make_share_images.py`: draws the link-preview image and app icons.
 - `PLAN.md`: every decision made so far.
 
 Secrets live only in `.env.local` and `member-codes.txt`, which are never committed.
 
-To run it locally: `python -m http.server 8000` in this folder, then open http://localhost:8000.
+To run it locally: `python scripts/dev_server.py`, then open http://localhost:8123. It talks to the
+real database unless `js/config.local.js` exists (then it uses the local test database from
+`npx supabase start`).

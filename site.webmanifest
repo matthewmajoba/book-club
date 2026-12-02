@@ -1,8 +1,7 @@
 {
   "name": "Book Club",
   "short_name": "Book Club",
-  "description": "Our cozy little book club.",
-  "start_url": "/",
+  "description": "A cozy little book club.",
   "display": "standalone",
   "background_color": "#fffaf0",
   "theme_color": "#1b1b1b",

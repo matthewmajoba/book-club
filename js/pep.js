@@ -12,7 +12,7 @@
 // Likes: one shared pool per day. Only signed-in members add to it. Taps are batched and sent
 // every ~half second (the server takes at most 40 per call and 5000 per member per day).
 // Finished days are saved as Love Notes (see archive_love_notes in the database).
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
+import { SUPABASE_URL, SUPABASE_ANON_KEY, accessToken } from "./db.js";
 
 const TZ = "America/Los_Angeles";
 const TAU = Math.PI * 2;
@@ -316,7 +316,8 @@ function glQuad(cv, frag, tex, floats, arrays = []) {
 const orbGL = (cv) => glQuad(cv, ORB_FRAG, { w: 1, h: 1, data: new Uint8Array(4) }, ["uTime", "uFlow", "uCharge", "uPulse", "uHover", "uHeart", "uLike"]);
 const counterGL = (cv) => glQuad(cv, MC_FRAG, stickAtlas(), ["uTime", "uFlow", "uCharge", "uPulse", "uBloom"], ["uCur", "uPrev", "uProg"]);
 
-export function initPep({ sb, rpc, h, toast, audio, getToken }) {
+// club(): the club id; isMember(): signed in to it (only members' likes count)
+export function initPep({ sb, rpc, h, toast, audio, club, isMember }) {
   const root = document.getElementById("pep");
   if (!root) return { authChanged() {} };
 
@@ -594,14 +595,15 @@ export function initPep({ sb, rpc, h, toast, audio, getToken }) {
   }
   async function loadTotal() {
     const d = day;
-    const { data, error } = await sb.from("saying_likes").select("n").eq("day", d);
+    if (!club() || !isMember()) { serverTotal = 0; setShown(pending, true); bloomReady = true; return; }
+    const { data, error } = await sb.from("saying_likes").select("n").eq("club_id", club()).eq("day", d);
     if (error || d !== day) return;
     serverTotal = (data || []).reduce((a, r) => a + r.n, 0);
     setShown(serverTotal + pending, true);
     bloomReady = true;
   }
   function countLike() {
-    if (!getToken()) {
+    if (!isMember()) {
       if (!nudged) { nudged = true; toast("Sign in so your likes count!"); }
       return false;
     }
@@ -612,11 +614,11 @@ export function initPep({ sb, rpc, h, toast, audio, getToken }) {
   async function flush() {
     flushT = 0;
     if (inflight || !pending) return;
-    const tok = getToken(); if (!tok) { pending = 0; return; }
+    if (!isMember()) { pending = 0; return; }
     const n = Math.min(pending, 40);
     pending -= n; inflight = n;
     try {
-      const total = await rpc("smash_like", { p_token: tok, p_count: n });
+      const total = await rpc("smash_like", { p_club: club(), p_count: n });
       serverTotal = Math.max(serverTotal, Number(total) || 0);
     } catch (e) {
       if (!warned) { warned = true; toast((e && e.message) || "Your likes didn't go through.", true); }
@@ -626,14 +628,16 @@ export function initPep({ sb, rpc, h, toast, audio, getToken }) {
     if (pending && !flushT) flushT = setTimeout(flush, 300);
   }
   // don't lose a last burst when someone closes the tab mid-tapping
+  let tok = null; // kept fresh so the last burst can go out without waiting on anything
+  const freshTok = () => accessToken().then((t) => { tok = t; }).catch(() => {});
+  freshTok(); setInterval(freshTok, 5 * 60000);
   document.addEventListener("visibilitychange", () => {
-    const tok = getToken();
-    if (document.visibilityState !== "hidden" || !pending || !tok) return;
+    if (document.visibilityState !== "hidden" || !pending || !tok || !isMember()) return;
     const n = Math.min(pending, 40); pending -= n;
     fetch(`${SUPABASE_URL}/rest/v1/rpc/smash_like`, {
       method: "POST", keepalive: true,
-      headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-      body: JSON.stringify({ p_token: tok, p_count: n }),
+      headers: { "Content-Type": "application/json", apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${tok}` },
+      body: JSON.stringify({ p_club: club(), p_count: n }),
     }).catch(() => {});
   });
 
@@ -682,13 +686,20 @@ export function initPep({ sb, rpc, h, toast, audio, getToken }) {
   loadSayings().catch(() => showSaying());
   loadTotal().catch(() => {});
   let rtT = 0;
-  sb.channel("pep").on("postgres_changes", { event: "*", schema: "public", table: "saying_likes" }, (p) => {
-    if (p.new && p.new.day === day) { clearTimeout(rtT); rtT = setTimeout(loadTotal, 400); }
-  }).subscribe();
+  let ch = null;
+  const listen = () => {
+    if (ch) sb.removeChannel(ch);
+    ch = null;
+    if (!club() || !isMember()) return;
+    ch = sb.channel(`pep:${club()}`).on("postgres_changes", { event: "*", schema: "public", table: "saying_likes", filter: `club_id=eq.${club()}` }, (p) => {
+      if (p.new && p.new.day === day) { clearTimeout(rtT); rtT = setTimeout(loadTotal, 400); }
+    }).subscribe();
+  };
+  listen();
   setInterval(() => { // new saying at midnight Pacific
     const d = todayStr();
     if (d !== day) { day = d; shown = -1; serverTotal = 0; bloomReady = false; showSaying(); setShown(0); loadTotal(); }
   }, 60000);
 
-  return { authChanged() { warned = false; nudged = false; loadTotal().catch(() => {}); } };
+  return { authChanged() { warned = false; nudged = false; shown = -1; freshTok(); listen(); loadTotal().catch(() => {}); } };
 }
