@@ -4,6 +4,7 @@
 import { sb, rpc, ensureUser, accessToken, claimOldSession, errMsg, SUPABASE_URL, SUPABASE_ANON_KEY } from "./db.js";
 import { initPep } from "./pep.js";
 import { applyLook, lookOf, wallUrl, COLORWAYS, WALLPAPERS, FRAMES } from "./look.js";
+import { pwField, checkNewPassword, PW_RULES } from "./pw.js";
 
 const FN_URL = `${SUPABASE_URL}/functions/v1/books`;
 const MAX_LEN = 500, WARN_AT = 450;
@@ -226,7 +227,8 @@ const limitText = () => (maxPages() == null ? "any length" : `under ${maxPages()
 // ---------- render: header ----------
 // the masthead: the club's name + tagline (set by the admin's look) and what we're reading now
 function renderMast(l = S.look) {
-  $("club-name").textContent = l.club_name;
+  // the big "Book Club" is always on top; the club's own name goes under it (unless it's just "Book Club")
+  $("club-name").textContent = /^\s*book\s*club\s*$/i.test(l.club_name || "") ? "" : l.club_name;
   $("tagline").textContent = l.tagline;
   $("tagline").hidden = !l.tagline;
   $("chat-title").textContent = `${l.club_name} Chat Room`;
@@ -273,7 +275,7 @@ function renderGate() {
   if (!S.club) { gate.replaceChildren(h("p", null, "Finding the club...")); return; }
   gate.replaceChildren(
     h("h2", null, "Members only in here"),
-    h("p", null, `${S.look.club_name} is a private book club. Members, sign in with your name and secret code.`),
+    h("p", null, `${S.look.club_name} is a private book club. Members, sign in with your name and password.`),
     h("div", { class: "row center" }, h("button", { type: "button", class: "btn big", onclick: openLogin }, "Sign in")),
     h("p", { class: "small" }, "Want in? Ask someone in the club for the invite link. ",
       h("a", { href: "/" }, "Or start your own book club.")));
@@ -467,7 +469,7 @@ function closeDialog() {
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("layer").firstChild) closeDialog(); });
 
-// sign in: "who are you?" -> "tell me something only I would know" -> secret code
+// sign in: "who are you?" -> "tell me something only I would know" -> password
 function openLogin() {
   if (!S.club) return;
   const body = dialog(`Sign in to ${S.look.club_name}`);
@@ -481,7 +483,7 @@ function openLogin() {
 }
 function askSecret(name) {
   const body = dialog(`Prove it, ${name}`);
-  const inp = h("input", { type: "text", id: "secret", autocomplete: "off", autocapitalize: "off", spellcheck: false, placeholder: "your secret code...", maxLength: 60 });
+  const pw = pwField({ id: "secret", placeholder: "your password", autocomplete: "current-password" }), inp = pw.input;
   const err = h("div", { class: "err", role: "alert" });
   const go = async () => {
     err.textContent = "";
@@ -497,30 +499,30 @@ function askSecret(name) {
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   body.append(
     h("p", { class: "q" }, `If you're really ${name}, tell me something only I would know...`),
-    inp, err,
+    h("label", { class: "fld" }, "🔒 Password", pw.wrap), err,
     h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: go }, "It's really me"),
       h("button", { type: "button", class: "btn", onclick: openLogin }, "That's not me")),
-    h("small", null, "(It's the secret code you picked when you joined. Forgot it? Ask your club's admin for a new-code link.)"));
+    h("small", null, "(The password you made when you joined. Forgot it? Ask your club's admin for a new-password link.)"));
   setTimeout(() => inp.focus(), 30);
 }
 
-// a secret code: typed twice so a typo doesn't lock you out
-function codeFields() {
-  const a = h("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: false, placeholder: "e.g. soggy waffle", maxLength: 60 });
-  const b = h("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: false, placeholder: "type it again", maxLength: 60 });
-  const check = () => {
-    if (a.value.replace(/[^a-z0-9]/gi, "").length < 6) return "Make your secret code at least 6 letters long (two silly words work great).";
-    if (a.value.trim().toLowerCase() !== b.value.trim().toLowerCase()) return "The two codes don't match.";
-    return "";
-  };
-  return { a, b, check, el: [h("label", { class: "fld" }, "Pick a secret code", a), h("label", { class: "fld" }, "Same code again", b)] };
+// a new password: hidden as you type, typed twice so a typo doesn't lock you out
+function codeFields(nameOf = () => "") {
+  const p1 = pwField({ placeholder: "e.g. soggy waffle tuesday" }), p2 = pwField({ placeholder: "type it again" });
+  const a = p1.input;
+  const check = () => checkNewPassword(p1.input.value, p2.input.value, nameOf());
+  return { a, check, el: [h("div", { class: "pwbox" },
+    h("b", { class: "pwh" }, "🔒 Your password"),
+    h("small", null, PW_RULES),
+    h("label", { class: "fld" }, "Make a password", p1.wrap),
+    h("label", { class: "fld" }, "Type it again", p2.wrap))] };
 }
 
 // joining with the admin's invite link: /c/<address>?join=<code>
 function openJoin(invite) {
   const body = dialog(`Join ${S.look.club_name}`);
-  const name = h("input", { type: "text", autocomplete: "off", placeholder: "what the club calls you", maxLength: 24 });
-  const code = codeFields();
+  const name = h("input", { type: "text", autocomplete: "username", placeholder: "what the club calls you", maxLength: 24 });
+  const code = codeFields(() => name.value);
   const err = h("div", { class: "err", role: "alert" });
   const go = async () => {
     err.textContent = "";
@@ -540,22 +542,22 @@ function openJoin(invite) {
   body.append(
     h("p", { class: "q" }, "Pull up a chair! Who are you?"),
     h("label", { class: "fld" }, "Your name", name), ...code.el,
-    h("small", null, "Your name and secret code are how you sign in, on any phone or computer. Write the code down somewhere."),
+    h("small", null, "Your name + password are how you sign in, on any phone or computer. Let your phone save it, or write it down somewhere safe."),
     err, h("div", { class: "row" }, btn));
   setTimeout(() => name.focus(), 30);
 }
 
-// the admin's "pick a new code" link for someone who forgot theirs: /c/<address>?reset=<code>
+// the admin's "pick a new password" link for someone who forgot theirs: /c/<address>?reset=<code>
 async function openReset(token) {
   let who = null;
   try { who = await rpc("reset_who", { p_slug: SLUG, p_reset: token }); } catch { /* shown below */ }
-  const body = dialog("Pick a new secret code");
+  const body = dialog("Pick a new password");
   if (!who) {
-    body.append(h("p", null, "That new-code link has expired or was already used. Ask your club's admin for another one."),
+    body.append(h("p", null, "That new-password link has expired or was already used. Ask your club's admin for another one."),
       h("div", { class: "row" }, h("button", { type: "button", class: "btn", onclick: closeDialog }, "OK")));
     return;
   }
-  const code = codeFields();
+  const code = codeFields(() => who);
   const err = h("div", { class: "err", role: "alert" });
   const go = async () => {
     err.textContent = "";
@@ -566,13 +568,13 @@ async function openReset(token) {
       history.replaceState(null, "", location.pathname + (PARAMS.get("c") ? `?c=${SLUG}` : ""));
       closeDialog(); audio();
       await enterClub();
-      toast(`All set, ${S.me.name}! New code saved.`);
+      toast(`All set, ${S.me.name}! New password saved.`);
       if (!S.me.setup_done) openSetup();
     } catch (e) { err.textContent = errMsg(e); }
   };
-  body.append(h("p", { class: "q" }, `Hi ${who}! Pick a new secret code.`), ...code.el,
-    h("small", null, "This signs you out on your other phones and computers. Sign back in there with the new code."),
-    err, h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: go }, "Save my new code")));
+  body.append(h("p", { class: "q" }, `Hi ${who}! Pick a new password.`), ...code.el,
+    h("small", null, "This signs you out on your other phones and computers. Sign back in there with the new password."),
+    err, h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: go }, "Save my new password")));
 }
 
 // first sign-in: color + font
@@ -882,12 +884,12 @@ async function openInvite() {
   body.append(h("p", { class: "q" }, "Your shelf is ready! Now send this link to everyone you want in the club."), h("div", null, "loading..."));
   try {
     const info = await rpc("club_admin", { p_club: CID() });
-    body.lastChild.replaceWith(linkBox(clubUrl(`?join=${info.invite_code}`), "They pick their own name and secret code. You can find this link again in Admin."));
+    body.lastChild.replaceWith(linkBox(clubUrl(`?join=${info.invite_code}`), "They pick their own name and password. You can find this link again in Admin."));
     body.append(h("div", { class: "row" }, h("button", { type: "button", class: "btn big", onclick: closeDialog }, "Done")));
   } catch (e) { body.lastChild.replaceWith(h("span", { class: "err" }, errMsg(e))); }
 }
 
-// members: the invite link, and new-code links / admin / remove for each person
+// members: the invite link, and new-password links / admin / remove for each person
 function membersAdmin() {
   const invite = h("div", null, "loading the invite link...");
   const drawInvite = async () => {
@@ -900,7 +902,7 @@ function membersAdmin() {
           drawInvite();
         } }, "Yes, new link"), h("button", { type: "button", class: "btn", onclick: drawInvite }, "Never mind")))) }, "Make a new link");
       invite.replaceChildren(linkBox(clubUrl(`?join=${info.invite_code}`),
-        "Send this to anyone you want in the club. They pick their own name and secret code. (Up to 50 people.)"), h("div", { class: "row" }, again));
+        "Send this to anyone you want in the club. They pick their own name and password. (Up to 50 people.)"), h("div", { class: "row" }, again));
     } catch (e) { invite.replaceChildren(h("span", { class: "err" }, errMsg(e))); }
   };
   drawInvite();
@@ -914,7 +916,7 @@ function membersAdmin() {
       const resetLink = async () => {
         try {
           const tok = await rpc("make_reset_link", { p_club: CID(), p_member: m.id });
-          extra.replaceChildren(linkBox(clubUrl(`?reset=${tok}`), `Send this to ${m.name}. It lets them pick a new secret code. Works once, for 7 days.`));
+          extra.replaceChildren(linkBox(clubUrl(`?reset=${tok}`), `Send this to ${m.name}. It lets them pick a new password. Works once, for 7 days.`));
         } catch (e) { toast(errMsg(e), true); }
       };
       const remove = () => extra.replaceChildren(h("div", { class: "confirm" },
@@ -931,7 +933,7 @@ function membersAdmin() {
       return h("div", { class: "mrow" },
         h("div", { class: "row" }, nameEl(m), m.is_admin ? h("span", { class: "tagx" }, "admin") : null, me ? h("span", { class: "tagx you" }, "you") : null,
           h("span", { class: "grow" }),
-          me ? null : act("New-code link", resetLink),
+          me ? null : act("New-password link", resetLink),
           m.is_admin ? (admins > 1 ? act(me ? "Stop being admin" : "Not admin", () => setAdmin(false)) : null) : act("Make admin", () => setAdmin(true)),
           me ? null : act("Take out", remove, "btn red")),
         extra);

@@ -2,6 +2,7 @@
 // User-written text only ever goes in with textContent, never as HTML.
 import { sb, rpc, ensureUser, session, claimOldSession, errMsg } from "./db.js";
 import { applyLook, lookOf } from "./look.js";
+import { pwField, checkNewPassword, PW_RULES } from "./pw.js";
 
 applyLook(lookOf(null));
 const $ = (id) => document.getElementById(id);
@@ -44,6 +45,11 @@ slugIn.addEventListener("input", () => {
   checkSlug();
 });
 
+// ---------- the password boxes (dots while you type, a Show button) ----------
+const pw1 = pwField({ id: "code", placeholder: "e.g. soggy waffle tuesday" }), pw2 = pwField({ id: "code2", placeholder: "type it again" });
+$("pw1").replaceWith(pw1.wrap); $("pw2").replaceWith(pw2.wrap);
+$("pw-rules").textContent = PW_RULES;
+
 // ---------- start the club ----------
 $("start").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -53,8 +59,8 @@ $("start").addEventListener("submit", async (e) => {
   if (!nameIn.value.trim()) { err.textContent = "Give your club a name."; return nameIn.focus(); }
   if (!slugIn.value) { err.textContent = "Pick an address for your club."; return slugIn.focus(); }
   if (!$("your-name").value.trim()) { err.textContent = "Type your name."; return $("your-name").focus(); }
-  if (code.replace(/[^a-z0-9]/gi, "").length < 6) { err.textContent = "Make your secret code at least 6 letters long (two silly words work great)."; return $("code").focus(); }
-  if (code.trim().toLowerCase() !== code2.trim().toLowerCase()) { err.textContent = "The two codes don't match."; return $("code2").focus(); }
+  const bad = checkNewPassword(code, code2, $("your-name").value);
+  if (bad) { err.textContent = bad; return (/match/.test(bad) ? $("code2") : $("code")).focus(); }
   go.disabled = true; go.textContent = "Setting up the shelf...";
   try {
     await ensureUser();

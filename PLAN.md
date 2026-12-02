@@ -5,7 +5,7 @@ friends. Since 2026-12-01 it hosts **many clubs**: anyone can start their own (s
 
 ## Many clubs (2026-12-01)
 - **Welcome page** (`/`, `index.html`): "Start a Book Club" (club name, address, your name, secret
-  code typed twice) and "Your clubs" for clubs this browser is signed in to. A browser that was
+  password typed twice) and "Your clubs" for clubs this browser is signed in to. A browser that was
   signed in the old way gets sent straight to its club.
 - **A club lives at `/c/<address>`** (`club.html`; `vercel.json` rewrites, `scripts/dev_server.py`
   does the same locally). Addresses: 3–40 lowercase letters, numbers and dashes, picked at creation
@@ -13,14 +13,18 @@ friends. Since 2026-12-01 it hosts **many clubs**: anyone can start their own (s
 - **Private:** only members can read a club's rows (RLS: `private.is_member(club_id)`). Visitors
   see just the club's name + look and a "Members only in here" page.
 - **Sign-in:** every browser that starts, joins or signs in gets a Supabase Auth **anonymous** user.
-  Typing your name + secret code links it to your member (`private.logins`). Codes: at least 6
-  letters/numbers, any case/spacing, bcrypt-hashed; 5 wrong guesses = 10-minute lockout.
-  Email sign-in is next (needs our own domain + an email-sending account): it upgrades the same
-  auth user, so the member links carry over.
+  Typing your name + **password** links it to your member (`private.logins`). The site calls it a
+  password (it was "secret code" until 2026-12-01): dots while typing with a Show button, typed twice
+  when made, at least 8 letters/numbers, not one of the most-guessed passwords, not your name.
+  Capitals and punctuation don't count ("Soggy Waffle!" = "soggy waffle"). Stored only as a bcrypt
+  hash (cost 10 for new ones); 5 wrong guesses = 10-minute lockout. Email sign-in is next (needs our
+  own domain + an email-sending account): it upgrades the same auth user, so the member links carry over.
+- **Masthead:** the big crocheted "Book Club" is always on top; the club's own name sits under it,
+  smaller (hidden when the club is just called "Book Club").
 - **Joining:** the admin shares an invite link (`?join=<code>`, Admin → Members; "Make a new link"
   retires the old one). Up to 50 members per club. Names are unique inside a club.
-- **Forgot your code:** the admin makes a one-time "new-code link" (`?reset=<code>`, 7 days).
-  Picking a new code signs that person out everywhere else.
+- **Forgot your password:** the admin makes a one-time "new-password link" (`?reset=<code>`, 7 days).
+  Picking a new password signs that person out everywhere else.
 - **Admin → Members:** make/stop admin (at least one admin stays), take someone out (signed out,
   their pick comes off the shelf, history stays; the invite link lets them back in as the same
   member). **Page limit:** a number or blank for any length (new clubs start with no limit).
@@ -29,7 +33,7 @@ friends. Since 2026-12-01 it hosts **many clubs**: anyone can start their own (s
   sign-ins per hour per IP address (raise it in the dashboard before a big in-store event).
 - "Who's here" is a private Realtime channel `club:<id>` (policies on `realtime.messages`).
 - **Our club** is club #1 at `/c/book-club` (birthday 2026-11-15, for the Love Notes archive).
-  Friends keep their codes; browsers signed in before the change move over without typing.
+  Friends keep their passwords; browsers signed in before the change move over without typing.
 
 ## Members of our club
 Hannah, Junior, Katie, Sarah, Anthony, Giselle, Michael, Kat, Kalon, Matt (admin).

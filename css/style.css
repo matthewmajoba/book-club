@@ -43,6 +43,9 @@ a{color:var(--accent)}
 .mast{text-align:center;padding:clamp(16px,3.4vw,30px) clamp(12px,4vw,34px) clamp(16px,3vw,26px)}
 .logo{margin:0;padding:0 .12em 12px 0;font:900 clamp(50px,10.5vw,124px)/1 var(--serif);letter-spacing:.005em;color:var(--accent);text-wrap:balance;overflow-wrap:anywhere;
   text-shadow:4px 4px 0 var(--r2),8px 8px 0 var(--r3),12px 12px 0 var(--edge)}
+/* a club's own name sits under the big Book Club, like a name tag stitched on */
+.clubname{margin:4px auto 0;max-width:100%;font:900 clamp(22px,3.4vw,34px)/1.1 var(--serif);color:var(--ink);text-shadow:2px 2px 0 var(--r2);text-wrap:balance;overflow-wrap:anywhere}
+.clubname:empty{display:none}
 .tagline{margin:8px 0 0;font:800 clamp(15px,2vw,18px)/1.3 var(--ui);color:var(--ink)}
 .nowline{display:inline-block;margin:14px 0 0;max-width:100%;font:800 11.5px/1.25 var(--ui);letter-spacing:.14em;text-transform:uppercase;background:var(--edge);color:var(--paper);padding:7px 12px 6px;box-shadow:0 0 0 3px var(--r2);overflow-wrap:anywhere}
 .nowline:empty{display:none}
@@ -324,6 +327,16 @@ details>summary{cursor:pointer;color:var(--accent)}
 .danger summary{color:#b3262a;font:900 14px var(--serif)}
 .danger p{margin:6px 0 0}
 .footlinks{margin:0;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+
+/* password boxes: dots while typing, a Show button inside the box */
+.pw{display:flex;align-items:stretch;border:2px solid var(--edge);border-radius:3px;background:#fffefb;box-shadow:inset 0 2px 3px rgba(0,0,0,.08)}
+.pw:focus-within{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);border-color:var(--accent)}
+.pw input{flex:1;min-width:0;border:0;box-shadow:none;outline:0!important;letter-spacing:0;text-transform:none}
+.pw-show{flex:none;border:0;border-left:2px dotted var(--hair2);background:none;padding:0 12px;cursor:pointer;font:800 11px var(--ui);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.pw-show:hover{background:var(--tint)}
+.pwbox{display:grid;gap:8px;background:var(--tint);border:2px dashed color-mix(in srgb,var(--accent) 55%,transparent);padding:10px 12px 12px}
+.pwh{font:900 17px/1.1 var(--serif);color:var(--accent)}
+.pwbox small{color:var(--ink);font:600 12.5px/1.45 var(--text)}
 
 /* ---------- the welcome page (index.html) ---------- */
 .welcome .cols{grid-template-columns:minmax(0,1fr) 340px}
