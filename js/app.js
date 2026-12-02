@@ -515,8 +515,7 @@ function codeFields(nameOf = () => "") {
     h("b", { class: "pwh" }, "🔒 Your password"),
     h("small", null, PW_RULES),
     h("label", { class: "fld" }, "Make a password", p1.wrap),
-    h("label", { class: "fld" }, "Type it again", p2.wrap),
-    h("small", { class: "save-tip" }, "When your phone or browser asks to save this password, say yes! Then you'll never have to remember it."))] };
+    h("label", { class: "fld" }, "Type it again", p2.wrap))] };
 }
 const cleanUrl = () => history.replaceState(null, "", location.pathname + (PARAMS.get("c") ? `?c=${SLUG}` : ""));
 

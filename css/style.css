@@ -336,7 +336,6 @@ details>summary{cursor:pointer;color:var(--accent)}
 .pw-show:hover{background:var(--tint)}
 .pwbox{display:grid;gap:8px;background:var(--tint);border:2px dashed color-mix(in srgb,var(--accent) 55%,transparent);padding:10px 12px 12px}
 .pwh{font:900 17px/1.1 var(--serif);color:var(--accent)}
-.pwbox .save-tip{font:400 15px/1.35 var(--hand);color:var(--accent)}
 .signin{display:grid;gap:12px}
 .pwbox small{color:var(--ink);font:600 12.5px/1.45 var(--text)}
 
